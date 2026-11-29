@@ -200,6 +200,8 @@ a new build signs and describes other files than the ones Maven Central holds.
 - **No kept assets remain**, for example because the artifact expired. Create the tag and GitHub release at the
   recorded commit with the module jars that Maven Central serves, after `gh attestation verify` passes for each, and
   say in the release notes that the signed bundle and the SBOMs are not attached.
+- In either case the release notes name the core version, as the workflow's do: "Built and tested with
+  io.github.frikit:random-data-generator-core:<coreVersion>.", with `coreVersion` read at the recorded commit.
 
 ## Post-release
 

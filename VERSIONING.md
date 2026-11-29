@@ -12,7 +12,7 @@ its first release, 1.0.0:
 
 Until 1.0.0 nothing is promised: the API and seeded output may change in any commit. These modules version on their
 own, apart from [random-data-generator-core](https://github.com/frikit/random-data-generator-core): the 1.x line
-depends on core 1.x, and the changelog names the core version that each release was built and tested with.
+depends on core 1.x, and each GitHub Release names the core version that it was built and tested with.
 
 The public API is:
 

@@ -92,6 +92,9 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "TAG=v$VERSION" >> "$GITHUB_ENV"
+          # The core release that the modules build against, which the GitHub Release names (VERSIONING.md).
+          CORE_VERSION="$(awk -F= '$1 == "coreVersion" { print substr($0, index($0, "=") + 1) }' gradle.properties)"
+          echo "CORE_VERSION=$CORE_VERSION" >> "$GITHUB_ENV"
 
       - name: Verify release facts
         shell: bash
@@ -389,6 +392,8 @@ jobs:
             - io.github.frikit:random-data-generator-jackson:${{ env.VERSION }}
             - io.github.frikit:random-data-generator-junit:${{ env.VERSION }}
             - io.github.frikit:random-data-generator-spring-boot-starter:${{ env.VERSION }}
+
+            Built and tested with io.github.frikit:random-data-generator-core:${{ env.CORE_VERSION }}.
 
             ### Maven Central
             ```kotlin

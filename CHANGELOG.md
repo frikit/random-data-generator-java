@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Changed
+
+- random-data-generator-java starts from the kRandom 4.1.0 integration modules (`io.github.frikit:krandom-junit`,
+  `krandom-jackson` and `krandom-spring-boot-starter`), whose history is in the
+  [kRandom changelog](https://github.com/frikit/krandom/blob/main/CHANGELOG.md). They are published as
+  `io.github.frikit:random-data-generator-junit`, `random-data-generator-jackson` and
+  `random-data-generator-spring-boot-starter`, and build on `io.github.frikit:random-data-generator-core`, whose
+  changes are in the [core changelog](https://github.com/frikit/random-data-generator-core/blob/main/CHANGELOG.md).
+- Renamed packages and automatic modules: `io.github.frikit.krandom.junit`, `.jackson` and `.spring` are
+  `io.github.frikit.rdg.junit`, `.jackson` and `.spring`; the automatic module names are
+  `io.github.frikit.rdg.junit`, `io.github.frikit.rdg.jackson` and `io.github.frikit.rdg.spring.boot.starter`.
+- Renamed types: every `Krandom…` type takes the `Rdg` prefix. `KrandomExtension` and `@KrandomSeed` are
+  `RdgExtension` and `@RdgSeed`; `KrandomJackson` and `KrandomJacksonModule` are `RdgJackson` and
+  `RdgJacksonModule`, whose Jackson module name is `random-data-generator-jackson`; `KrandomAutoConfiguration`,
+  `KrandomProperties`, `KrandomObjectFakerFactory`, `KrandomProviderCustomizer`, `KrandomTypeExcludeFilter` and
+  `@KrandomTest` are `RdgAutoConfiguration`, `RdgProperties`, `RdgObjectFakerFactory`, `RdgProviderCustomizer`,
+  `RdgTypeExcludeFilter` and `@RdgTest`. Core's facade `Krandom` is `RandomDataGenerator`.
+- Renamed settings: the Spring Boot properties `krandom.*` are `rdg.*`, and the `krandomObjectFakerFactory` bean is
+  `rdgObjectFakerFactory`. The JUnit settings `krandom.junit.recipe`, `krandom.junit.seed`,
+  `krandom.junit.class-recipe`, `krandom.junit.snapshot-clock` and `krandom.junit.redact-invocation-names` are
+  `rdg.junit.*`, their environment variables `KRANDOM_JUNIT_*` are `RDG_JUNIT_*`, and the report entries
+  `krandom.seed` and `krandom.recipe` are `rdg.seed` and `rdg.recipe`. Messages start with `random-data-generator:`
+  instead of `krandom:`.
+- No bill of materials covers these modules: kRandom's `krandom-bom` listed them, and `random-data-generator-bom`
+  lists only core, so declare each module's version.
+- A seed gives the JUnit extension and the starter the same generator and `RandomDataGenerator` values as in kRandom
+  4.1.0; generated objects follow core, whose changelog lists where they differ.
+- A kRandom recipe (format `krandom-recipe`) in `rdg.recipe`, `rdg.junit.recipe` or `rdg.junit.class-recipe` is a
+  configuration error with core's message, which says it replays only with the kRandom release that wrote it.
+
+### Removed
+
+- **Breaking, before 1.0.0:** the Spring Boot properties `krandom.advancing-convenience-streams`,
+  `krandom.strict-math-gaussian`, `krandom.object-reseed-built-in-randomizers` and `krandom.german-street-layout`,
+  with their `KrandomProperties` accessors, because core removed the settings they set: their 4.x behaviour is the
+  only one.
+
+### Fixed
+
+- A change to the starter's `additional-spring-configuration-metadata.json` now recompiles the module, so the
+  generated configuration metadata never keeps a property that the file no longer lists.
+
+[Unreleased]: https://github.com/frikit/random-data-generator-java/commits/main

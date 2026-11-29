@@ -1,0 +1,126 @@
+{
+  "properties": [
+    {
+      "name": "rdg.seed",
+      "type": "java.lang.Long",
+      "description": "Optional numeric PRNG seed for reproducible generated data."
+    },
+    {
+      "name": "rdg.locale",
+      "type": "java.lang.String",
+      "description": "Locale tag used by locale-aware generators. Accepts BCP 47 tags such as en-US and underscore tags such as en_US.",
+      "defaultValue": "en-US"
+    },
+    {
+      "name": "rdg.object-max-depth",
+      "type": "java.lang.Integer",
+      "description": "Maximum nesting depth for reflection-based object generation.",
+      "defaultValue": 5
+    },
+    {
+      "name": "rdg.object-null-probability",
+      "type": "java.lang.Double",
+      "description": "Probability from 0.0 to 1.0 that a nullable reference field is generated as null during object generation.",
+      "defaultValue": 0.0
+    },
+    {
+      "name": "rdg.min-string-length",
+      "type": "java.lang.Integer",
+      "description": "Minimum length for generated strings.",
+      "defaultValue": 5
+    },
+    {
+      "name": "rdg.max-string-length",
+      "type": "java.lang.Integer",
+      "description": "Maximum length for generated strings.",
+      "defaultValue": 20
+    },
+    {
+      "name": "rdg.min-collection-size",
+      "type": "java.lang.Integer",
+      "description": "Minimum size for generated collections and arrays.",
+      "defaultValue": 1
+    },
+    {
+      "name": "rdg.max-collection-size",
+      "type": "java.lang.Integer",
+      "description": "Maximum size for generated collections and arrays.",
+      "defaultValue": 10
+    },
+    {
+      "name": "rdg.recipe",
+      "type": "java.lang.String",
+      "description": "Portable serialized generation recipe. It is exclusive: startup fails when any other rdg.* generation property that the recipe already defines (seed, locale, clock, bounds, object settings, or policies) is also set."
+    },
+    {
+      "name": "rdg.clock",
+      "type": "java.lang.String",
+      "description": "ISO-8601 instant used as a fixed clock for deterministic temporal generation."
+    },
+    {
+      "name": "rdg.clock-zone",
+      "type": "java.lang.String",
+      "description": "IANA zone ID for rdg.clock. It requires rdg.clock and otherwise defaults to UTC."
+    },
+    {
+      "name": "rdg.payment-card-safety-policy",
+      "type": "io.github.frikit.rdg.generator.finance.PaymentCardSafetyPolicy",
+      "description": "Safety policy for payment-card fixtures. The default deliberately produces non-Luhn values.",
+      "defaultValue": "TEST_SAFE_NON_ROUTABLE"
+    },
+    {
+      "name": "rdg.phone-number-safety-policy",
+      "type": "io.github.frikit.rdg.generator.location.PhoneNumberSafetyPolicy",
+      "description": "Safety policy for telephone-number fixtures.",
+      "defaultValue": "TEST_SAFE_WHERE_AVAILABLE"
+    },
+    {
+      "name": "rdg.national-id-safety-policy",
+      "type": "io.github.frikit.rdg.generator.user.nationalid.NationalIdSafetyPolicy",
+      "description": "Safety policy for national-identifier fixtures. The default disables generation.",
+      "defaultValue": "DISABLED"
+    },
+    {
+      "name": "rdg.banking-safety-policy",
+      "type": "io.github.frikit.rdg.generator.finance.BankingSafetyPolicy",
+      "description": "Safety policy for banking-identifier fixtures. The default disables generation.",
+      "defaultValue": "DISABLED"
+    },
+    {
+      "name": "rdg.securities-identifier-safety-policy",
+      "type": "io.github.frikit.rdg.generator.finance.SecuritiesIdentifierSafetyPolicy",
+      "description": "Safety policy for securities-identifier fixtures. The default disables generation.",
+      "defaultValue": "DISABLED"
+    },
+    {
+      "name": "rdg.crypto-address-safety-policy",
+      "type": "io.github.frikit.rdg.generator.finance.CryptoAddressSafetyPolicy",
+      "description": "Safety policy for crypto-address fixtures. The default disables generation.",
+      "defaultValue": "DISABLED"
+    },
+    {
+      "name": "rdg.business-tax-identifier-safety-policy",
+      "type": "io.github.frikit.rdg.generator.BusinessTaxIdentifierSafetyPolicy",
+      "description": "Safety policy for business tax-identifier fixtures. The default disables generation.",
+      "defaultValue": "DISABLED"
+    },
+    {
+      "name": "rdg.identity-document-safety-policy",
+      "type": "io.github.frikit.rdg.generator.user.IdentityDocumentSafetyPolicy",
+      "description": "Safety policy for identity-document fixtures. The default disables generation.",
+      "defaultValue": "DISABLED"
+    },
+    {
+      "name": "rdg.network-safety-policy",
+      "type": "io.github.frikit.rdg.generator.network.NetworkSafetyPolicy",
+      "description": "Safety policy for generated IP addresses, domains, hostnames, and URLs. The default uses only reserved fixture destinations.",
+      "defaultValue": "TEST_SAFE_RESERVED"
+    },
+    {
+      "name": "rdg.object-construction-policy",
+      "type": "io.github.frikit.rdg.generator.object.ObjectConstructionPolicy",
+      "description": "Construction policy for generated objects. The default calls safe constructors.",
+      "defaultValue": "SAFE_CONSTRUCTORS"
+    }
+  ]
+}

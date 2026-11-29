@@ -1,0 +1,42 @@
+[versions]
+jacoco = "0.8.16"
+spotless = "8.12.0"
+palantir-java-format = "2.103.0"
+ktlint = "1.8.0"
+junit-jupiter = "6.1.3"
+junit-platform = "6.1.3"
+jackson = "3.3.0"
+spring-boot = "4.2.0"
+cyclonedx = "3.6.1"
+nmcp = "1.6.2"
+japicmp = "0.27.0"
+
+[libraries]
+# random-data-generator-core: the version comes from coreVersion in gradle.properties (build.gradle.kts), because
+# core is built from coreRevision and installed to Maven local until it is on Maven Central (scripts/install_core.sh).
+# Tool resolved by the JaCoCo Gradle plugin (build.gradle.kts reads the version); declared as a library so
+# Dependabot can see and update it.
+jacoco-agent = { module = "org.jacoco:org.jacoco.agent", version.ref = "jacoco" }
+# Public API compatibility checker (build.gradle.kts, checkApiCompatibility); the build resolves its
+# jar-with-dependencies classifier.
+japicmp = { module = "com.github.siom79.japicmp:japicmp", version.ref = "japicmp" }
+# Formatters resolved by Spotless (build.gradle.kts reads the versions); declared so Dependabot updates them.
+palantir-java-format = { module = "com.palantir.javaformat:palantir-java-format", version.ref = "palantir-java-format" }
+ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
+junit-jupiter-api = { module = "org.junit.jupiter:junit-jupiter-api", version.ref = "junit-jupiter" }
+junit-jupiter-params = { module = "org.junit.jupiter:junit-jupiter-params", version.ref = "junit-jupiter" }
+junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref = "junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit-platform" }
+junit-platform-testkit = { module = "org.junit.platform:junit-platform-testkit", version.ref = "junit-platform" }
+# Jackson 3 (tools.jackson). Jackson 3 has no annotations module of its own: databind depends on the 2.x
+# com.fasterxml.jackson.core:jackson-annotations (2.23 for 3.3) and brings it, so the annotations are not declared
+# here. Never pin them to the Jackson 3 version or to their 3.0-rc pre-releases, which Jackson 3 does not use.
+jackson-databind = { module = "tools.jackson.core:jackson-databind", version.ref = "jackson" }
+spring-boot-autoconfigure = { module = "org.springframework.boot:spring-boot-autoconfigure", version.ref = "spring-boot" }
+spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test", version.ref = "spring-boot" }
+spring-boot-configuration-processor = { module = "org.springframework.boot:spring-boot-configuration-processor", version.ref = "spring-boot" }
+
+[plugins]
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
+cyclonedx = { id = "org.cyclonedx.bom", version.ref = "cyclonedx" }
+nmcp-aggregation = { id = "com.gradleup.nmcp.aggregation", version.ref = "nmcp" }

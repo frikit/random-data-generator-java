@@ -31,7 +31,9 @@ java -version   # must report 21+
 
 Until core is on Maven Central, the build uses the core commit that `coreRevision` in `gradle.properties` names.
 `./scripts/install_core.sh` builds that commit and installs it to Maven local; the build stops with a message when
-it is missing. The pre-commit gate and CI run the script themselves.
+it is missing. The pre-commit gate and CI run the script themselves. The build, the script and
+`scripts/verify_module_boundaries.sh` look for core in the default Maven local repository, `~/.m2/repository`, so a
+`-Dmaven.repo.local` option or a `<localRepository>` in `~/.m2/settings.xml` that moves it is not supported.
 
 The published modules run on Java 17 or later, so their main and test code keeps to the Java 17 API and language:
 the JDK 21 build compiles them with `--release 17`, which rejects anything newer, and CI runs their tests on Java 17,

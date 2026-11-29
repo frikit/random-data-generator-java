@@ -11,9 +11,6 @@ The user guides are part of the family documentation site in random-data-generat
 - [Jackson integration](https://github.com/frikit/random-data-generator-core/blob/main/docs-site/guides/jackson-integration.md)
 - [Spring Boot starter](https://github.com/frikit/random-data-generator-core/blob/main/docs-site/guides/spring-boot-starter.md)
 
-Until core's guides take this repository's names, they still show the kRandom ones (`KrandomExtension`,
-`@KrandomSeed`, `krandom.*`); [CHANGELOG.md](../CHANGELOG.md) maps each old name to its new one.
-
 [README.md](../README.md) shows each module in short, [VERSIONING.md](../VERSIONING.md) says what users are
 promised, and [the examples](../examples/README.md) are standalone consumer builds.
 

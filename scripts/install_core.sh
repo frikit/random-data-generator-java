@@ -66,7 +66,8 @@ git -C "$work/core" -c advice.detachedHead=false checkout --quiet "$core_revisio
 (cd "$work/core" && ./gradlew --no-daemon --quiet :core:publishToMavenLocal -PreleaseVersion="$core_version")
 
 test -f "$jar" || {
-  echo "Core's publishToMavenLocal left no $jar" >&2
+  echo "Core's publishToMavenLocal left no $jar. The build needs the default Maven local repository," >&2
+  echo "~/.m2/repository: remove a -Dmaven.repo.local option or a <localRepository> in ~/.m2/settings.xml." >&2
   exit 1
 }
 echo "$core_revision $(sha256 "$jar")" >"$marker"

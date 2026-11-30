@@ -1,0 +1,10 @@
+# Exceptions for scripts/verify_contributor_docs.py: one per line, as "name <text>", "unchecked <glob>" or "unlisted <glob>".
+
+# The shape of a Central Portal token's username, in the release runbook's table of secrets.
+name VfPXaR
+# A file that a major release line creates; none exists while the line is 1.x.
+name junit/api/accepted-breaks-2.0.txt
+
+# Templates and the file that only imports AGENTS.md.
+unlisted .github/*
+unlisted CLAUDE.md

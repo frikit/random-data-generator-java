@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The modules build against random-data-generator-core at commit `0b86bdf1b4c6` (`1.0.0-dev.0b86bdf1b4c6`), which
+  changes generated objects before 1.0.0: a `LocalDate`, `Year` or `YearMonth` under `@Past`, `@Future` and their
+  `OrPresent` forms spreads over ten years instead of sitting next to the clock, a bounded `BigDecimal` keeps the
+  scale of its bounds, and emails and company domains derived from names are romanized. Objects that a test, a
+  Jackson payload or the starter generate with such fields take other values for the same seed; the
+  [core changelog](https://github.com/frikit/random-data-generator-core/blob/main/CHANGELOG.md) lists them.
 - random-data-generator-java starts from the kRandom 4.1.0 integration modules (`io.github.frikit:krandom-junit`,
   `krandom-jackson` and `krandom-spring-boot-starter`), whose history is in the
   [kRandom changelog](https://github.com/frikit/krandom/blob/main/CHANGELOG.md). They are published as

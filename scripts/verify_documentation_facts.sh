@@ -145,32 +145,11 @@ done
 grep -Fq 'resumeGithubRelease=true' "${REPO_ROOT}/docs/release-runbook.md" || fail "release runbook lacks GitHub Release recovery guidance"
 grep -Fq 'verify_examples_central.sh' "${REPO_ROOT}/docs/release-runbook.md" || fail "release runbook lacks Central consumer verification"
 
-# The contributor guides name files and classes so that a reader can open them. Each name in backticks
-# that looks like a repository path or a test class must still exist, so a rename or deletion fails here
-# instead of leaving the guides pointing at nothing. RdgTest is the starter's test slice annotation.
-CONTRIBUTOR_GUIDES=(
-    "AGENTS.md"
-    "docs/development/architecture.md"
-    "docs/development/determinism-and-compatibility.md"
-    "docs/development/testing.md"
-)
-SOURCE_CLASSES="$(find "${REPO_ROOT}" -path '*/build' -prune -o -path '*/src/*' -name '*.java' -print \
-    | sed -E 's#.*/##; s#\.java$##' | sort -u)"
-guide_names_exist() {
-    local guide="$1" token
-    [[ -f "${REPO_ROOT}/${guide}" ]] || fail "${guide} is missing"
-    while IFS= read -r token; do
-        # Placeholders such as <module>, X or a wildcard name a pattern, not a file.
-        [[ "${token}" == *[\<\>\*\ ]* ]] && continue
-        if [[ "${token}" =~ ^(jackson|junit|spring-boot-starter|buildSrc|scripts|docs|gradle|examples|examples-e2e|\.github)/ ]]; then
-            [[ -e "${REPO_ROOT}/${token%/}" ]] || fail "${guide} names ${token}, which does not exist"
-        elif [[ "${token}" =~ ^@?[A-Z][A-Za-z0-9]*Test$ && ! "${token}" =~ ^@?X[A-Z] ]]; then
-            grep -Fxq "${token#@}" <<< "${SOURCE_CLASSES}" || fail "${guide} names test class ${token}, which does not exist"
-        fi
-    done < <(grep -oE '`[^`]+`' "${REPO_ROOT}/${guide}" | tr -d '`' | sort -u)
-}
-for guide in "${CONTRIBUTOR_GUIDES[@]}"; do
-    guide_names_exist "${guide}"
-done
+# The contributor docs name files, classes and commands so that a reader can open and run them, and llms.txt
+# indexes them. Each name in backticks that looks like a repository path or a class, each relative link and anchor,
+# each script and flag in AGENTS.md's commands, and each entry of llms.txt must still resolve, so a rename or
+# deletion fails here instead of leaving the docs pointing at nothing (scripts/agent-docs-allowlist.txt lists the
+# exceptions).
+python3 -I "${REPO_ROOT}/scripts/verify_agent_docs.py" "${REPO_ROOT}" || fail "the contributor docs name something that does not exist"
 
 echo "Documentation facts verified: ${DOCUMENTED_VERSION} release docs, ${DEVELOPMENT_VERSION} development, ${#modules[@]} modules, core ${CORE_VERSION}."

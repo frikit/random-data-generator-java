@@ -1,0 +1,26 @@
+# random-data-generator-java
+
+> The Java integrations of random-data-generator, seeded and locale-aware random test data for the JVM: the JUnit extension, the Jackson 3 module and the Spring Boot starter, built on random-data-generator-core. User guides: https://frikit.github.io/random-data-generator-core/java/
+
+## Docs
+
+- [README](README.md): the modules, their coordinates, a first test with each, and how to build
+- [Versioning](VERSIONING.md): what each release promises, the public API and the seeded values it keeps
+- [Changelog](CHANGELOG.md): what changed in each release and what is unreleased
+- [Security policy](SECURITY.md): supported versions and how to report a vulnerability
+- [Consumer examples](examples/README.md): the standalone builds that consume the published modules
+- [Gradle example](examples/java-gradle-integrations/README.md): the three modules from a clean Gradle build
+- [Maven example](examples/java-maven-integrations/README.md): the three modules from a clean Maven build
+- [JPMS example](examples/java-jpms/README.md): named Java modules that require the integration modules
+- [End-to-end form scenarios](examples-e2e/README.md): JSON payloads of real web forms built with the Jackson module
+
+## Development
+
+- [AGENTS.md](AGENTS.md): contributor rules, layout, commands, how to work and the definition of done
+- [Contributing](CONTRIBUTING.md): the workflow and requirements for a pull request
+- [Documentation map](docs/README.md): every maintainer document and what it covers
+- [Architecture](docs/development/architecture.md): the modules, their main types and how a test gets its values
+- [Determinism and compatibility](docs/development/determinism-and-compatibility.md): how seeds and the public API are kept stable
+- [Testing and the gate](docs/development/testing.md): the test sets, coverage floors, the gate's steps and what breaks them
+- [Dependency reproducibility](docs/development/dependency-reproducibility.md): verification metadata, the pinned core and Dependabot updates
+- [Release runbook](docs/release-runbook.md): preparing, publishing and repairing a release

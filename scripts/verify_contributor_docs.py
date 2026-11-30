@@ -2,15 +2,16 @@
 
 Usage: python3 -I scripts/verify_contributor_docs.py [repository root, default: the current directory]
 
-It reads the tracked files (git ls-files) and checks:
+It reads the files git tracks or would track (git ls-files --cached --others --exclude-standard), so a new file
+counts before its commit, and checks:
 
 1. Links: every relative Markdown link in the checked files leads to a tracked file or directory, and every
    #anchor to a heading of the Markdown file it names.
 2. Names in backticks: a name that looks like a path inside the repository is a tracked file or directory, or the
    end of one (a source file's extension may be left out); a class-like name (CamelCase) appears in a tracked file
    that is not Markdown. A path outside the repository, such as a sibling checkout, is not checked.
-3. Commands: in the fenced blocks of AGENTS.md, every scripts/... path exists and every --flag after it is read
-   by that script.
+3. Commands: in the fenced bash blocks of every checked file and in inline code that holds a command, every
+   scripts/... path exists and every --flag after it is read by that script (more under "Commands" below).
 4. llms.txt: it is a plain index (a "# " title, a "> " summary, "## " sections of "- [title](link): text"
    items) whose links resolve; every tracked Markdown file is listed in it or allowed to be left out; every link of
    AGENTS.md's "Start here" section is listed.
@@ -124,11 +125,17 @@ def anchors(text):
     return found
 
 
-def split(text):
-    """The prose lines and the fenced blocks of a Markdown text, with their line numbers."""
+def split(text, document=None):
+    """The prose lines and the fenced blocks of a Markdown text, with their line numbers.
+
+    A fence with a language inside a block means that the block above was never closed, which would hide the rest
+    of the file from every check, so it fails.
+    """
     prose, blocks, block, fenced, language = [], [], [], False, ""
     for number, line in enumerate(text.splitlines(), 1):
         if line.lstrip().startswith("```"):
+            if fenced and line.strip()[3:].strip() and document:
+                fail(f"{document}:{number}: a fence with a language inside a code block: the block above is not closed")
             if fenced:
                 blocks.append((language, block))
                 block = []
@@ -380,7 +387,14 @@ def check_site_index(files):
         return
     config_text = config.read_text(encoding="utf-8")
     settings = front_matter("---\n" + config_text + "\n---")
-    excluded = re.findall(r"^\s+-\s+(\S+)\s*$", config_text.partition("exclude:")[2].split("\n\n")[0], re.MULTILINE)
+    excluded = []
+    for line in config_text.partition("\nexclude:")[2].splitlines()[1:]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        item = re.match(r"^\s+-\s+(\S+)\s*$", line)
+        if not item:
+            break  # the next key ends the list
+        excluded.append(item.group(1))
     site = settings.get("url", "").rstrip("/") + settings.get("baseurl", "").rstrip("/")
     expected = set()
     for name in files:
@@ -421,10 +435,10 @@ def main():
     documents = checked_files(files, allowed)
     for other in files:
         if other.endswith(".md") and not other.startswith("docs-site/") and other not in documents:
-            check_links(repository, other, split((ROOT / other).read_text(encoding="utf-8"))[0])
+            check_links(repository, other, split((ROOT / other).read_text(encoding="utf-8"), other)[0])
     check_shape()
     for document in documents:
-        prose, blocks = split((ROOT / document).read_text(encoding="utf-8"))
+        prose, blocks = split((ROOT / document).read_text(encoding="utf-8"), document)
         check_links(repository, document, prose)
         if not matches(document, allowed["unchecked"]):
             check_names(repository, document, prose, allowed)

@@ -122,6 +122,14 @@ import org.opentest4j.TestAbortedException;
  * invocation took an unpinned class-scoped configuration, the hint also names that class's seed,
  * so that annotating the class as well reproduces the factory's arguments.
  *
+ * <p><b>Replay commands.</b> The two printed commands are written for {@code sh}, {@code bash} and
+ * {@code zsh}, which the failure output says; in another shell, set the same environment variables and
+ * properties in its syntax. A command replays the failing run where it is pasted: when that run took its
+ * seed from {@code RDG_JUNIT_SEED}, which is an error beside the recipe of the command, the command starts
+ * with {@code env -u RDG_JUNIT_SEED} and so runs without it. A seed from {@code rdg.junit.seed} is a
+ * configuration parameter, which no command line can remove, so the failure output names that setting as
+ * the one to remove before a replay.
+ *
  * <p><b>Failures outside a test.</b> JUnit reports some failures for a container instead of a test, and the
  * extension reports the seed of those in the same form, once each:
  *
@@ -195,6 +203,19 @@ public final class RdgExtension
     private static final String REDACT_INVOCATION_NAMES_ENVIRONMENT = "RDG_JUNIT_REDACT_INVOCATION_NAMES";
     private static final String CLASS_SCOPED_PARAMETERS =
             "(@BeforeAll/@AfterAll, PER_CLASS constructor and @MethodSource factory parameters)";
+    /**
+     * Starts a replay command without {@code RDG_JUNIT_SEED}: {@code env -u} removes a variable from the
+     * environment of the command it runs, in GNU, BSD, macOS and BusyBox alike.
+     */
+    private static final String CLEAR_SEED_ENVIRONMENT = "env -u " + REPLAY_SEED_ENVIRONMENT + " ";
+
+    private static final String REPLAY_COMMAND_SHELLS =
+            "random-data-generator: the replay commands are written for sh, bash and zsh; in PowerShell or cmd.exe,"
+                    + " set the same environment variables and properties in that shell's syntax.";
+    private static final String SEED_PROPERTY_BESIDE_RECIPE = "random-data-generator: this run took its seed from "
+            + REPLAY_SEED_PROPERTY + ", and a replay recipe beside a seed is a configuration error. Remove "
+            + REPLAY_SEED_PROPERTY + ", which is a JUnit configuration parameter, a system property of the test JVM or"
+            + " an entry of junit-platform.properties, before you run a replay command.";
     /** One unique ID segment of a dynamic container or test, whose index is its position among its siblings. */
     private static final Pattern DYNAMIC_SEGMENT = Pattern.compile("/\\[dynamic-(?:container|test):#(\\d+)]");
 
@@ -221,14 +242,19 @@ public final class RdgExtension
     }
 
     /**
-     * Resolved configuration for one extension context, whether its source is explicit, and whether
-     * its failure line names an invocation of a test template without its display name.
+     * Resolved configuration for one extension context, whether its source is explicit, the name of the
+     * seed override that gave its seed ({@code rdg.junit.seed} or {@code RDG_JUNIT_SEED}), if one did, and
+     * whether its failure line names an invocation of a test template without its display name.
      */
     private record SeedInfo(
-            GeneratorConfig config, boolean pinned, ClockSource clockSource, boolean redactInvocationNames) {
+            GeneratorConfig config,
+            boolean pinned,
+            ClockSource clockSource,
+            @Nullable String seedOverride,
+            boolean redactInvocationNames) {
 
         private SeedInfo(GeneratorConfig config, boolean pinned, ClockSource clockSource) {
-            this(config, pinned, clockSource, false);
+            this(config, pinned, clockSource, null, false);
         }
 
         private long seed() {
@@ -608,30 +634,39 @@ public final class RdgExtension
             message.append(System.lineSeparator()).append(classScopedLine(scope, classScope == null));
             classRecipes.add(classRecipe(scope.testClass(), scope.info()));
         }
+        boolean testFailed = classScope == null;
         String testRecipe = "";
-        if (classScope == null) {
+        if (testFailed) {
             testRecipe = "=base64:" + encode(serialized);
         } else {
             classRecipes.add(classRecipe(classScope.getRequiredTestClass(), info));
         }
-        message.append(System.lineSeparator()).append("Replay with Gradle: ");
+        // The commands of a test carry its recipe, and a recipe beside a seed override is a configuration
+        // error. They clear a seed that the environment gave, so that they replay where they are pasted; a seed
+        // from a configuration parameter is out of a command's reach and is named below. The commands of a
+        // class-level failure carry class recipes only, which a seed override may stand beside.
+        String clearSeed =
+                testFailed && REPLAY_SEED_ENVIRONMENT.equals(info.seedOverride()) ? CLEAR_SEED_ENVIRONMENT : "";
+        message.append(System.lineSeparator()).append("Replay with Gradle: ").append(clearSeed);
         if (classRecipes.length() > 0) {
             message.append(CLASS_REPLAY_RECIPE_ENVIRONMENT)
                     .append("='")
                     .append(classRecipes)
                     .append("' ");
         }
-        if (classScope == null) {
+        if (testFailed) {
             message.append(REPLAY_RECIPE_ENVIRONMENT).append(testRecipe).append(' ');
         }
         message.append("./gradlew test --tests '")
                 .append(testClass)
                 .append("' --rerun")
                 .append(System.lineSeparator())
-                .append("Replay with Maven: mvn test -Dtest='")
+                .append("Replay with Maven: ")
+                .append(clearSeed)
+                .append("mvn test -Dtest='")
                 .append(testClass)
                 .append('\'');
-        if (classScope == null) {
+        if (testFailed) {
             message.append(" -D").append(REPLAY_RECIPE_PROPERTY).append(testRecipe);
         }
         if (classRecipes.length() > 0) {
@@ -640,6 +675,10 @@ public final class RdgExtension
                     .append("='")
                     .append(classRecipes)
                     .append('\'');
+        }
+        message.append(System.lineSeparator()).append(REPLAY_COMMAND_SHELLS);
+        if (testFailed && REPLAY_SEED_PROPERTY.equals(info.seedOverride())) {
+            message.append(System.lineSeparator()).append(SEED_PROPERTY_BESIDE_RECIPE);
         }
         message.append(System.lineSeparator())
                 .append("Replay recipe:")
@@ -847,7 +886,7 @@ public final class RdgExtension
             config = config.snapshotClock();
             clockSource = ClockSource.SNAPSHOT;
         }
-        return new SeedInfo(config, info.pinned(), clockSource, redactInvocationNames);
+        return new SeedInfo(config, info.pinned(), clockSource, info.seedOverride(), redactInvocationNames);
     }
 
     private boolean booleanSetting(ExtensionContext context, String property, String variable, boolean defaultValue) {
@@ -1009,7 +1048,7 @@ public final class RdgExtension
             GeneratorConfig config = GeneratorConfig.builder()
                     .seed(Long.parseLong(override.value()))
                     .build();
-            return new SeedInfo(config, true, ClockSource.LIVE);
+            return new SeedInfo(config, true, ClockSource.LIVE, override.source(), false);
         } catch (NumberFormatException exception) {
             throw new ExtensionConfigurationException("Invalid " + override.source() + " numeric seed", exception);
         }

@@ -106,7 +106,7 @@ The extension also injects a seeded `GeneratorConfig`. A failing `@BeforeAll` or
 constructor, `@MethodSource` factory, `@TestFactory` method or dynamic test reports its seed in the same way as a
 failing test. The `rdg.junit.recipe` and `rdg.junit.class-recipe` system
 properties or JUnit configuration parameters, or the `RDG_JUNIT_RECIPE` and `RDG_JUNIT_CLASS_RECIPE` environment
-variables, replay a failed run.
+variables, replay a failed run. The printed replay commands are written for `sh`, `bash` and `zsh`.
 
 ## Jackson
 

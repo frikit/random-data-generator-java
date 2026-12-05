@@ -298,12 +298,16 @@ public class RdgAutoConfiguration {
      * Creates the provider hub used by application code and applies every
      * {@link RdgProviderCustomizer} bean once, in order, before the hub is published.
      *
-     * <p>Every {@code ProviderHub.get(...)} call creates a new provider from the configuration's root seed.
-     * With {@code rdg.seed} or a recipe set, each lookup therefore restarts the same sequence, and code that
-     * looks a provider up for every value, such as {@code providers.get("person.email", Generator.class)
-     * .generate()} in a request handler, returns the same value every time. Look a provider up once, keep
-     * it in a field, and call it for each value; the kept provider gives the sequence of the seed. The hub
-     * has no lookup that takes a stream name, so for a separate reproducible sequence per caller use
+     * <p>Every {@code ProviderHub.get(...)} call asks the factory that is registered under the name for a
+     * provider. A factory that builds a new provider from the configuration's root seed on every call, as
+     * the one of the built-in {@code person.email} does, restarts the same sequence on each lookup when
+     * {@code rdg.seed} or a recipe is set, and code that looks such a provider up for every value, such as
+     * {@code providers.get("person.email", Generator.class).generate()} in a request handler, returns the
+     * same value every time. Look a provider up once, keep it in a field, and call it for each value; the
+     * kept provider gives the sequence of the seed. A factory that an {@link RdgProviderCustomizer} registers
+     * decides this for itself: one that returns the same generator on every call, such as
+     * {@code config -> existingGenerator}, continues that generator across lookups, with or without a seed.
+     * The hub has no lookup that takes a stream name, so for a separate reproducible sequence per caller use
      * {@link RdgObjectFakerFactory}'s named streams.
      *
      * @param config      generator configuration

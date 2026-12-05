@@ -110,8 +110,9 @@ leaves a parameter to Spring exactly when Spring's `SpringExtension`, or a subcl
 call and its own `supportsParameter` accepts the parameter, as it does for an `@Autowired GeneratorConfig`. The
 extension reads the registration from `@ExtendWith` on the test class, its enclosing classes or the test method
 (also through `@SpringBootTest` or `@RdgTest`), from a static `@RegisterExtension` field, and from an instance one
-where JUnit has registered it, after creating the instance that holds it; a constructor sees only its own class and
-the classes around it. A
+where JUnit has registered it, which is not everywhere once the instance that holds it exists: for example not in the
+constructor of an instance that JUnit creates around a more deeply nested test. A constructor sees only the
+registrations of its own class and the classes around it. A
 `SpringExtension` registered through the service loader or with `@ExtendWith` on a field or a parameter is not seen,
 and a parameter that Spring also resolves then fails with competing resolvers. The `RdgExtension` Javadoc gives the
 full rule. A failing `@BeforeAll` or `@AfterAll` method, `PER_CLASS`

@@ -43,7 +43,8 @@ Until core is on Maven Central, the core jar comes from Maven local: `scripts/in
   parameterized test or class, because JUnit fails a parameter that two resolvers support. JUnit gives an
   extension no list of the extensions of a test, so `springExtensions` reads from the test's declarations which
   Spring extensions JUnit registered for the call (`@ExtendWith` on the class chain or the test method, a static
-  `@RegisterExtension` field, an instance one whose instance is among the context's test instances), and
+  `@RegisterExtension` field, an instance one whose instance is among the context's test instances or, for the constructor of the test's own
+  nested class, one of an enclosing class), and
   `resolvedBySpring` asks each of them, the field's value or a new instance of the declared class, through JUnit's
   `ParameterResolver` interface. It finds that class and JUnit's `ParameterInfo` by name, so the module depends on
   neither. A parameter is given up only when both hold: giving one up in a test without Spring leaves it without

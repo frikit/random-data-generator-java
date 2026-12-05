@@ -89,16 +89,24 @@ import org.opentest4j.TestAbortedException;
  *       class is asked.</li>
  *   <li>A static {@code @RegisterExtension} field, whatever its declared type. The value of the field is
  *       asked.</li>
- *   <li>An instance {@code @RegisterExtension} field, where JUnit has registered it, which it does once it has
- *       created the instance that holds it: for the methods that run with that instance, and with an instance
- *       of a {@code @Nested} class inside it; under {@code @TestInstance(PER_CLASS)} on the class that holds it
- *       also for its static {@code @BeforeAll} and {@code @AfterAll} methods and static factories, and for the
- *       constructors and static methods of the nested classes inside it; under the default lifecycle for the
- *       constructor of a nested class inside it when JUnit constructs the instance of the test itself. Not for
- *       the constructor of its own class, not for static methods under the default lifecycle, and not for the
- *       constructor of an instance that JUnit creates, under the default lifecycle, around the instance of a
- *       test nested deeper. The value of the field is asked, except where no instance is in reach, which is
- *       the constructor of a nested class under the default lifecycle: there a new instance of the declared
+ *   <li>An instance {@code @RegisterExtension} field, where JUnit has registered it. JUnit registers it after
+ *       creating the instance that holds it, in the extensions of what it created that instance for: a test, or
+ *       a class whose instance it creates before its tests under {@code @TestInstance(PER_CLASS)}. So the field
+ *       takes part
+ *       <ul>
+ *         <li>in every method that runs with that instance or with an instance of a {@code @Nested} class
+ *             inside it;</li>
+ *         <li>in the static {@code @BeforeAll} and {@code @AfterAll} methods and static factories of a
+ *             {@code PER_CLASS} class that is the field's class or is nested inside it, and in the constructors
+ *             of the classes nested inside such a class;</li>
+ *         <li>in the constructor of a class nested inside the field's class when JUnit constructs it for one of
+ *             that nested class's own tests, or before its tests under {@code PER_CLASS}.</li>
+ *       </ul>
+ *       It takes no part in the constructor of its own class, in a static method that runs before the instance
+ *       exists, as under the default lifecycle, or in the constructor of an instance that JUnit creates around
+ *       the instance of a test nested deeper while the field's class has the default lifecycle. The value of the
+ *       field is asked, except while no instance that holds it is in reach, which is the constructor of a nested
+ *       class whose outer instance JUnit created for this test or class: there a new instance of the declared
  *       type of the field is asked, or of Spring's own class when that type is abstract or has no constructor
  *       without parameters.</li>
  * </ul>
@@ -591,9 +599,10 @@ public final class RdgExtension
      * </ul>
      *
      * <p>A method sees the extensions of its test and of every class around it. A constructor sees those of its
-     * own class and of the classes around it, with those of the test method under the default lifecycle, and not
-     * those of a {@code @Nested} class inside it: JUnit constructs the instance around a nested test with the
-     * extensions of that instance's class.
+     * own class and of the classes around it, with those of the test method when JUnit constructs the instance of
+     * that test's class under the default lifecycle, and not those of a {@code @Nested} class inside it: JUnit
+     * constructs the instance around a nested test with the extensions of that instance's class. Which instance
+     * fields a constructor sees is narrower still: see {@link #extensionInInstanceField}.
      */
     private static List<ParameterResolver> springExtensions(
             ParameterContext parameterContext, ExtensionContext context) {

@@ -103,8 +103,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   test failed with "Discovered multiple competing ParameterResolvers". Where the `SpringExtension` or a subclass
   of it is registered for the call (with `@ExtendWith` on the class, an enclosing class or the test method, for
   example through `@SpringBootTest`, in a static `@RegisterExtension` field of any declared type, or in an
-  instance one once its instance exists, which under `@TestInstance(PER_CLASS)` includes static `@BeforeAll`,
-  `@AfterAll` and factory methods) the extension asks the registered extension's own `supportsParameter`, so it
+  instance one where JUnit has registered it, which under `@TestInstance(PER_CLASS)` includes static `@BeforeAll`,
+  `@AfterAll` and factory methods and, under the default lifecycle, excludes the constructor of an instance that
+  JUnit creates around a test nested deeper; the `RdgExtension` Javadoc gives the full rule) the extension asks the registered extension's own `supportsParameter`, so it
   follows Spring for `@Autowired`, `@Qualifier`, `@Value` and bean overrides such as `@MockitoBean` on a
   parameter and for every constructor that Spring autowires, and follows a subclass that overrides the method. A
   constructor sees the registrations of its own class and of the classes around it, not those of a `@Nested`

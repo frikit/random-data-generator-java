@@ -8,6 +8,8 @@ package io.github.frikit.rdg.junit;
 import io.github.frikit.rdg.generator.GenerationRecipe;
 import io.github.frikit.rdg.generator.GeneratorConfig;
 import io.github.frikit.rdg.generator.RandomDataGenerator;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Base64;
@@ -19,15 +21,21 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.StringJoiner;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
+import org.junit.jupiter.api.extension.DynamicTestInvocationContext;
 import org.junit.jupiter.api.extension.ExtensionConfigurationException;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ExtensionContext.Namespace;
+import org.junit.jupiter.api.extension.InvocationInterceptor;
+import org.junit.jupiter.api.extension.LifecycleMethodExecutionExceptionHandler;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolver;
+import org.junit.jupiter.api.extension.ReflectiveInvocationContext;
 import org.junit.jupiter.api.extension.TestWatcher;
 import org.junit.platform.commons.support.AnnotationSupport;
+import org.opentest4j.TestAbortedException;
 
 /**
  * JUnit Jupiter extension that fixes the random-data-generator seed per test and reports it on failure.
@@ -92,8 +100,9 @@ import org.junit.platform.commons.support.AnnotationSupport;
  *       by default, or when {@code true}, the failure line names an invocation of a test template,
  *       such as a {@code @ParameterizedTest} or {@code @RepeatedTest}, by its template's display
  *       name and invocation index, as in {@code 'rejects(String) [2]'}, rather than by its own
- *       display name, which JUnit formats from the arguments. {@code false} quotes the display name;
- *       other values are rejected.</li>
+ *       display name, which JUnit formats from the arguments, and a dynamic test by the display name of its
+ *       {@code @TestFactory} method and its position, because the test chooses its display name.
+ *       {@code false} quotes the display name; other values are rejected.</li>
  * </ul>
  *
  * <p>A replay that cannot reproduce the arguments of a {@code @MethodSource} factory says so on
@@ -112,6 +121,31 @@ import org.junit.platform.commons.support.AnnotationSupport;
  * {@code @RdgSeed(<reported seed>L)}. When the {@code @MethodSource} factory of a failing
  * invocation took an unpinned class-scoped configuration, the hint also names that class's seed,
  * so that annotating the class as well reproduces the factory's arguments.
+ *
+ * <p><b>Failures outside a test.</b> JUnit reports some failures for a container instead of a test, and the
+ * extension reports the seed of those in the same form, once each:
+ *
+ * <ul>
+ *   <li>A failing {@code @BeforeAll} or {@code @AfterAll} method and a failing {@code PER_CLASS}
+ *       constructor report the class-scoped seed of their class. Their replay commands carry the class
+ *       recipes alone, so the tests of the replay keep the seeds they would have had.</li>
+ *   <li>A failing {@code @TestFactory} method, a failing constructor, {@code @BeforeEach} or
+ *       {@code @AfterEach} method of one, and a failing dynamic test report the seed of the
+ *       {@code @TestFactory} method. A dynamic test is named by that method and its position, as in
+ *       {@code 'generated(RandomDataGenerator) [2]'}, and inside dynamic containers by the position of each,
+ *       as in {@code [2.1]}.</li>
+ *   <li>JUnit tells no extension that a {@code @MethodSource} factory failed. The extension therefore
+ *       reports the class-scoped seed of a parameterized test whose factory took a parameter from it and
+ *       none of whose invocations started, which is what a failing factory leaves, and also a factory that
+ *       gives no arguments.</li>
+ * </ul>
+ *
+ * <p>An aborted method, such as one with a failed assumption, reports nothing. Four failures stay
+ * unreported, because nothing shows them to an extension: a {@code @MethodSource} factory whose stream fails
+ * after an invocation started, a {@code @TestFactory} method whose stream of dynamic tests fails while JUnit
+ * reads it, the factory of a {@code @ParameterizedClass}, and its
+ * {@code @BeforeParameterizedClassInvocation} and {@code @AfterParameterizedClassInvocation} methods. Where
+ * such code must replay, pin its class with {@link RdgSeed} or set {@code rdg.junit.seed}.
  *
  * <p><b>Usage</b>
  * <pre>{@code
@@ -134,7 +168,12 @@ import org.junit.platform.commons.support.AnnotationSupport;
  *
  * @see RdgSeed
  */
-public final class RdgExtension implements BeforeEachCallback, ParameterResolver, TestWatcher {
+public final class RdgExtension
+        implements BeforeEachCallback,
+                ParameterResolver,
+                TestWatcher,
+                LifecycleMethodExecutionExceptionHandler,
+                InvocationInterceptor {
 
     /** Key under which the failing test's seed is published as a JUnit report entry. */
     public static final String REPORT_ENTRY_KEY = "rdg.seed";
@@ -156,6 +195,8 @@ public final class RdgExtension implements BeforeEachCallback, ParameterResolver
     private static final String REDACT_INVOCATION_NAMES_ENVIRONMENT = "RDG_JUNIT_REDACT_INVOCATION_NAMES";
     private static final String CLASS_SCOPED_PARAMETERS =
             "(@BeforeAll/@AfterAll, PER_CLASS constructor and @MethodSource factory parameters)";
+    /** One unique ID segment of a dynamic container or test, whose index is its position among its siblings. */
+    private static final Pattern DYNAMIC_SEGMENT = Pattern.compile("/\\[dynamic-(?:container|test):#(\\d+)]");
 
     private final Function<String, @Nullable String> environment;
 
@@ -213,8 +254,33 @@ public final class RdgExtension implements BeforeEachCallback, ParameterResolver
     /** Store key marking that the factory of one parameterized test has been warned about. */
     private record FactoryWarningKey(String uniqueId) {}
 
-    /** Store key marking that the factory of one parameterized test resolved a parameter of this extension. */
+    /** Store key of the {@link FactoryWatch} of one parameterized test whose factory resolved a parameter here. */
     private record FactoryKey(String uniqueId) {}
+
+    /**
+     * Stands in the store of a parameterized test whose {@code @MethodSource} factory took the class-scoped
+     * configuration, and reports that configuration when JUnit closes the store without an invocation having
+     * started. JUnit tells no extension that a factory failed: the test as a whole fails as a container, which
+     * neither {@link TestWatcher} nor an interceptor sees, so an invocation that never started is the only sign.
+     */
+    private static final class FactoryWatch implements AutoCloseable {
+
+        private final ExtensionContext template;
+        private final SeedInfo classInfo;
+        private volatile boolean invocationStarted;
+
+        private FactoryWatch(ExtensionContext template, SeedInfo classInfo) {
+            this.template = template;
+            this.classInfo = classInfo;
+        }
+
+        @Override
+        public void close() {
+            if (!invocationStarted) {
+                reportFactoryWithoutInvocation(template, classInfo);
+            }
+        }
+    }
 
     private record ConfiguredValue(String value, String source) {}
 
@@ -233,7 +299,16 @@ public final class RdgExtension implements BeforeEachCallback, ParameterResolver
 
     @Override
     public void beforeEach(ExtensionContext context) {
+        invocationStarted(context);
         seedInfo(context);
+    }
+
+    /** Tells the {@link FactoryWatch} of the parameterized test of this invocation, if it has one, that it started. */
+    private static void invocationStarted(ExtensionContext context) {
+        context.getParent()
+                .map(template ->
+                        template.getStore(NAMESPACE).get(new FactoryKey(template.getUniqueId()), FactoryWatch.class))
+                .ifPresent(watch -> watch.invocationStarted = true);
     }
 
     @Override
@@ -248,7 +323,12 @@ public final class RdgExtension implements BeforeEachCallback, ParameterResolver
     public Object resolveParameter(ParameterContext parameterContext, ExtensionContext extensionContext) {
         SeedInfo info = seedInfo(extensionContext);
         if (isTestTemplate(extensionContext)) {
-            extensionContext.getStore(NAMESPACE).put(new FactoryKey(extensionContext.getUniqueId()), Boolean.TRUE);
+            extensionContext
+                    .getStore(NAMESPACE)
+                    .computeIfAbsent(
+                            new FactoryKey(extensionContext.getUniqueId()),
+                            key -> new FactoryWatch(extensionContext, info),
+                            FactoryWatch.class);
             warnIfOnlyTheTestIsPinned(extensionContext, info);
         }
         GeneratorConfig config = info.config();
@@ -311,17 +391,265 @@ public final class RdgExtension implements BeforeEachCallback, ParameterResolver
 
     @Override
     public void testFailed(ExtensionContext context, Throwable cause) {
-        SeedInfo info = ownSeedInfo(context);
-        if (info == null) {
-            // The failure happened before a seed was established (e.g. a @RdgSeed
-            // configuration error); there is nothing reproducible to report.
+        // An invocation whose constructor failed never reached beforeEach.
+        invocationStarted(context);
+        reportTestFailure(context, context, cause);
+    }
+
+    /**
+     * Reports a failing {@code @BeforeAll} method. {@link TestWatcher} hears of tests only, and this failure
+     * fails the class as a container, so nothing else would report the class-scoped seed.
+     */
+    @Override
+    public void handleBeforeAllMethodExecutionException(ExtensionContext context, Throwable throwable)
+            throws Throwable {
+        reportClassFailure(context, throwable, "a @BeforeAll method");
+        throw throwable;
+    }
+
+    /** Reports a failing {@code @AfterAll} method, for the reason given on {@link #handleBeforeAllMethodExecutionException}. */
+    @Override
+    public void handleAfterAllMethodExecutionException(ExtensionContext context, Throwable throwable) throws Throwable {
+        reportClassFailure(context, throwable, "an @AfterAll method");
+        throw throwable;
+    }
+
+    /**
+     * Reports a failing {@code @BeforeEach} method of a {@code @TestFactory} method, which JUnit runs as a
+     * container and so never passes to {@link #testFailed}. A test's own failure is reported there.
+     */
+    @Override
+    public void handleBeforeEachMethodExecutionException(ExtensionContext context, Throwable throwable)
+            throws Throwable {
+        reportTestFactoryFailure(context, throwable);
+        throw throwable;
+    }
+
+    /** Reports a failing {@code @AfterEach} method of a {@code @TestFactory} method. */
+    @Override
+    public void handleAfterEachMethodExecutionException(ExtensionContext context, Throwable throwable)
+            throws Throwable {
+        reportTestFactoryFailure(context, throwable);
+        throw throwable;
+    }
+
+    /**
+     * Reports a failing constructor that {@link #testFailed} does not see: one that JUnit calls for the class
+     * under {@code PER_CLASS}, or for a {@code @TestFactory} method.
+     */
+    @Override
+    public <T> T interceptTestClassConstructor(
+            Invocation<T> invocation,
+            ReflectiveInvocationContext<Constructor<T>> invocationContext,
+            ExtensionContext extensionContext)
+            throws Throwable {
+        try {
+            return invocation.proceed();
+        } catch (Throwable thrown) {
+            if (extensionContext.getTestMethod().isEmpty()) {
+                reportClassFailure(extensionContext, thrown, "the constructor");
+            } else {
+                reportTestFactoryFailure(extensionContext, thrown);
+            }
+            throw thrown;
+        }
+    }
+
+    /** Reports a failing {@code @TestFactory} method. */
+    @Override
+    public <T> T interceptTestFactoryMethod(
+            Invocation<T> invocation,
+            ReflectiveInvocationContext<Method> invocationContext,
+            ExtensionContext extensionContext)
+            throws Throwable {
+        try {
+            return invocation.proceed();
+        } catch (Throwable thrown) {
+            reportTestFailure(extensionContext, extensionContext, thrown);
+            throw thrown;
+        }
+    }
+
+    /** Reports a failing dynamic test with the configuration of its {@code @TestFactory} method. */
+    @Override
+    public void interceptDynamicTest(
+            Invocation<Void> invocation,
+            DynamicTestInvocationContext invocationContext,
+            ExtensionContext extensionContext)
+            throws Throwable {
+        try {
+            invocation.proceed();
+        } catch (Throwable thrown) {
+            ExtensionContext factory = extensionContext;
+            while (factory.getTestMethod().isEmpty()) {
+                factory = factory.getParent().orElseThrow();
+            }
+            reportTestFailure(extensionContext, factory, thrown);
+            throw thrown;
+        }
+    }
+
+    private static void reportTestFactoryFailure(ExtensionContext context, Throwable thrown) {
+        if (isTestFactory(context)) {
+            reportTestFailure(context, context, thrown);
+        }
+    }
+
+    /**
+     * Reports a failure with the configuration of {@code test}, the context of a test or of a
+     * {@code @TestFactory} method, as entries of {@code failed}: that context, or a dynamic test under it.
+     */
+    private static void reportTestFailure(ExtensionContext failed, ExtensionContext test, Throwable thrown) {
+        SeedInfo info = ownSeedInfo(test);
+        // Without a configuration the failure came before a seed was established, such as a @RdgSeed
+        // configuration error, and an aborted test did not fail: neither has anything to reproduce.
+        if (info == null || thrown instanceof TestAbortedException) {
             return;
         }
+        boolean dynamic = failed != test;
+        // Seeds are joined as text, never formatted: a formatter writes numbers in the digits of the default
+        // locale, and the hint must stay a Java literal.
+        StringBuilder headline = new StringBuilder("random-data-generator: ")
+                .append(dynamic ? "dynamic test '" : "test '")
+                .append(info.redactInvocationNames() ? redactedTestName(failed, test) : failed.getDisplayName());
+        if (info.pinned()) {
+            headline.append("' failed with pinned seed ").append(info.seed()).append('.');
+        } else {
+            headline.append("' failed with seed ")
+                    .append(info.seed())
+                    .append(
+                            dynamic
+                                    ? ". Annotate its @TestFactory method with @RdgSeed("
+                                    : ". Annotate it with @RdgSeed(")
+                    .append(info.seed())
+                    .append("L)");
+            unpinnedFactoryClass(test)
+                    .ifPresent(classInfo -> headline.append(" and its class with @RdgSeed(")
+                            .append(classInfo.seed())
+                            .append("L)"));
+            headline.append(" to reproduce this run.");
+        }
+        report(failed, info, headline, classScopes(test), null, replayTestClassName(test));
+    }
+
+    /**
+     * Reports a failure at class level with the class-scoped configuration of its class, if that class has
+     * one: without it nothing that the failing code received came from this extension.
+     */
+    private static void reportClassFailure(ExtensionContext context, Throwable thrown, String what) {
+        ExtensionContext scope = scopeContext(context);
+        SeedInfo info = ownSeedInfo(scope);
+        if (info == null || thrown instanceof TestAbortedException) {
+            return;
+        }
+        String testClass = scope.getRequiredTestClass().getSimpleName();
+        StringBuilder headline = new StringBuilder("random-data-generator: ")
+                .append(what)
+                .append(" of '")
+                .append(testClass)
+                .append("' failed with ");
+        appendClassScopedSeed(headline, info, "class-scoped seed ", ". Annotate '", testClass);
+        report(context, info, headline, classScopes(scope), scope, replayTestClassName(scope));
+    }
+
+    /**
+     * Reports the class-scoped configuration that the {@code @MethodSource} factory of a parameterized test
+     * took, when none of its invocations started: the factory failed, or it gave no arguments.
+     */
+    private static void reportFactoryWithoutInvocation(ExtensionContext template, SeedInfo info) {
+        ExtensionContext scope = scopeContext(template);
+        String testClass = scope.getRequiredTestClass().getSimpleName();
+        StringBuilder headline = new StringBuilder("random-data-generator: no invocation of '")
+                .append(template.getDisplayName())
+                .append("' started after its @MethodSource factory took the class-scoped configuration of '")
+                .append(testClass)
+                .append("', which used ");
+        appendClassScopedSeed(headline, info, "seed ", ". If the factory failed, annotate '", testClass);
+        report(template, info, headline, classScopes(scope), scope, replayTestClassName(scope));
+    }
+
+    private static void appendClassScopedSeed(
+            StringBuilder headline, SeedInfo info, String seed, String hint, String testClass) {
+        if (info.pinned()) {
+            headline.append("pinned ").append(seed).append(info.seed()).append('.');
+        } else {
+            headline.append(seed)
+                    .append(info.seed())
+                    .append(hint)
+                    .append(testClass)
+                    .append("' with @RdgSeed(")
+                    .append(info.seed())
+                    .append("L) to reproduce this run.");
+        }
+    }
+
+    /**
+     * Publishes the seed and the recipe of a failure as report entries of {@code failed} and prints them with
+     * the replay commands. {@code classScope} is the class whose class-scoped configuration failed, or
+     * {@code null} for a test, whose own recipe the commands then carry beside the class recipes of
+     * {@code enclosing}.
+     */
+    private static void report(
+            ExtensionContext failed,
+            SeedInfo info,
+            StringBuilder headline,
+            Deque<ClassScope> enclosing,
+            @Nullable ExtensionContext classScope,
+            String testClass) {
         GenerationRecipe recipe = info.recipe();
         String serialized = recipe.serializeForDiagnostics();
-        context.publishReportEntry(REPORT_ENTRY_KEY, Long.toString(info.seed()));
-        context.publishReportEntry(RECIPE_REPORT_ENTRY_KEY, serialized);
-        System.err.println(failureMessage(context, info, recipe, serialized));
+        failed.publishReportEntry(REPORT_ENTRY_KEY, Long.toString(info.seed()));
+        failed.publishReportEntry(RECIPE_REPORT_ENTRY_KEY, serialized);
+
+        StringBuilder message = headline;
+        message.append(System.lineSeparator()).append(clockLine(info.clockSource(), recipe));
+        StringJoiner classRecipes = new StringJoiner(",");
+        for (ClassScope scope : enclosing) {
+            message.append(System.lineSeparator()).append(classScopedLine(scope, classScope == null));
+            classRecipes.add(classRecipe(scope.testClass(), scope.info()));
+        }
+        String testRecipe = "";
+        if (classScope == null) {
+            testRecipe = "=base64:" + encode(serialized);
+        } else {
+            classRecipes.add(classRecipe(classScope.getRequiredTestClass(), info));
+        }
+        message.append(System.lineSeparator()).append("Replay with Gradle: ");
+        if (classRecipes.length() > 0) {
+            message.append(CLASS_REPLAY_RECIPE_ENVIRONMENT)
+                    .append("='")
+                    .append(classRecipes)
+                    .append("' ");
+        }
+        if (classScope == null) {
+            message.append(REPLAY_RECIPE_ENVIRONMENT).append(testRecipe).append(' ');
+        }
+        message.append("./gradlew test --tests '")
+                .append(testClass)
+                .append("' --rerun")
+                .append(System.lineSeparator())
+                .append("Replay with Maven: mvn test -Dtest='")
+                .append(testClass)
+                .append('\'');
+        if (classScope == null) {
+            message.append(" -D").append(REPLAY_RECIPE_PROPERTY).append(testRecipe);
+        }
+        if (classRecipes.length() > 0) {
+            message.append(" -D")
+                    .append(CLASS_REPLAY_RECIPE_PROPERTY)
+                    .append("='")
+                    .append(classRecipes)
+                    .append('\'');
+        }
+        message.append(System.lineSeparator())
+                .append("Replay recipe:")
+                .append(System.lineSeparator())
+                .append(serialized);
+        System.err.println(message);
+    }
+
+    private static String classRecipe(Class<?> testClass, SeedInfo info) {
+        return classKey(testClass) + "=base64:" + encode(info.recipe().serializeForDiagnostics());
     }
 
     /**
@@ -338,86 +666,30 @@ public final class RdgExtension implements BeforeEachCallback, ParameterResolver
                 .filter(classInfo -> !classInfo.pinned());
     }
 
-    private static String failureMessage(
-            ExtensionContext context, SeedInfo info, GenerationRecipe recipe, String serialized) {
-        StringBuilder message = new StringBuilder();
-        String testName = info.redactInvocationNames() ? redactedTestName(context) : context.getDisplayName();
-        // Seeds are joined as text, never formatted: a formatter writes numbers in the digits of the default
-        // locale, and the hint must stay a Java literal.
-        message.append("random-data-generator: test '").append(testName);
-        if (info.pinned()) {
-            message.append("' failed with pinned seed ").append(info.seed()).append('.');
-        } else {
-            message.append("' failed with seed ")
-                    .append(info.seed())
-                    .append(". Annotate it with @RdgSeed(")
-                    .append(info.seed())
-                    .append("L)");
-            unpinnedFactoryClass(context)
-                    .ifPresent(classInfo -> message.append(" and its class with @RdgSeed(")
-                            .append(classInfo.seed())
-                            .append("L)"));
-            message.append(" to reproduce this run.");
-        }
-        message.append(System.lineSeparator()).append(clockLine(info.clockSource(), recipe));
-        StringJoiner classRecipes = new StringJoiner(",");
-        for (ClassScope scope : classScopes(context)) {
-            message.append(System.lineSeparator()).append(classScopedLine(scope));
-            classRecipes.add(classKey(scope.testClass()) + "=base64:"
-                    + encode(scope.info().recipe().serializeForDiagnostics()));
-        }
-        String encoded = encode(serialized);
-        String testClass = replayTestClassName(context);
-        message.append(System.lineSeparator()).append("Replay with Gradle: ");
-        if (classRecipes.length() > 0) {
-            message.append(CLASS_REPLAY_RECIPE_ENVIRONMENT)
-                    .append("='")
-                    .append(classRecipes)
-                    .append("' ");
-        }
-        message.append(REPLAY_RECIPE_ENVIRONMENT)
-                .append("=base64:")
-                .append(encoded)
-                .append(" ./gradlew test --tests '")
-                .append(testClass)
-                .append("' --rerun")
-                .append(System.lineSeparator())
-                .append("Replay with Maven: mvn test -Dtest='")
-                .append(testClass)
-                .append("' -D")
-                .append(REPLAY_RECIPE_PROPERTY)
-                .append("=base64:")
-                .append(encoded);
-        if (classRecipes.length() > 0) {
-            message.append(" -D")
-                    .append(CLASS_REPLAY_RECIPE_PROPERTY)
-                    .append("='")
-                    .append(classRecipes)
-                    .append('\'');
-        }
-        message.append(System.lineSeparator())
-                .append("Replay recipe:")
-                .append(System.lineSeparator())
-                .append(serialized);
-        return message.toString();
-    }
-
     /**
-     * Names an invocation of a test template, such as a {@code @ParameterizedTest}, by the display
-     * name of its template and its invocation index, because JUnit formats the display name of a
-     * parameterized invocation from its arguments, which may hold generated data. Any other test
-     * keeps its display name. The index is the value of the last unique ID segment, which the Jupiter
-     * engine writes as {@code [test-template-invocation:#<index>]}.
+     * Names a failing test without the text that JUnit or the test formats from data, which may be generated.
+     * An invocation of a test template, such as a {@code @ParameterizedTest}, is named by the display name of
+     * its template and its invocation index, because JUnit formats its display name from its arguments. A
+     * dynamic test is named by the display name of its {@code @TestFactory} method and its position, because
+     * the test chooses its display name; a dynamic test inside dynamic containers gives the position of each,
+     * outermost first, as in {@code [2.1]}. Any other test keeps its display name. The indexes are the values
+     * of the unique ID segments, which the Jupiter engine writes as {@code [test-template-invocation:#<index>]},
+     * {@code [dynamic-container:#<index>]} and {@code [dynamic-test:#<index>]}.
      */
-    private static String redactedTestName(ExtensionContext context) {
-        return context.getParent()
+    private static String redactedTestName(ExtensionContext failed, ExtensionContext test) {
+        if (failed != test) {
+            String path = failed.getUniqueId().substring(test.getUniqueId().length());
+            return test.getDisplayName() + " ["
+                    + DYNAMIC_SEGMENT.matcher(path).replaceAll(".$1").substring(1) + "]";
+        }
+        return failed.getParent()
                 .filter(RdgExtension::isTestTemplate)
                 .map(template -> {
-                    String uniqueId = context.getUniqueId();
+                    String uniqueId = failed.getUniqueId();
                     String index = uniqueId.substring(uniqueId.lastIndexOf(":#") + 2, uniqueId.length() - 1);
                     return template.getDisplayName() + " [" + index + "]";
                 })
-                .orElseGet(context::getDisplayName);
+                .orElseGet(failed::getDisplayName);
     }
 
     private static String encode(String serializedRecipe) {
@@ -459,7 +731,8 @@ public final class RdgExtension implements BeforeEachCallback, ParameterResolver
         return scopes;
     }
 
-    private static String classScopedLine(ClassScope scope) {
+    /** Describes the class-scoped configuration of a class that encloses a failing test or a failing class. */
+    private static String classScopedLine(ClassScope scope, boolean testFailed) {
         SeedInfo classInfo = scope.info();
         String prefix = "random-data-generator: class-scoped configuration of '"
                 + scope.testClass().getSimpleName()
@@ -467,8 +740,8 @@ public final class RdgExtension implements BeforeEachCallback, ParameterResolver
         return classInfo.pinned()
                 ? prefix + " used pinned seed " + classInfo.seed() + "."
                 : prefix + " used seed " + classInfo.seed() + "; the replay commands restore it. To pin it in source,"
-                        + " annotate that class with @RdgSeed(" + classInfo.seed() + "L) and keep the test's own"
-                        + " @RdgSeed.";
+                        + " annotate that class with @RdgSeed(" + classInfo.seed() + "L) and keep the "
+                        + (testFailed ? "test's own" : "failing class's") + " @RdgSeed.";
     }
 
     /** Names a test class in class replay recipes; canonical names contain no shell-sensitive {@code $}. */
@@ -533,6 +806,17 @@ public final class RdgExtension implements BeforeEachCallback, ParameterResolver
     private static boolean isTestTemplate(ExtensionContext context) {
         String uniqueId = context.getUniqueId();
         return uniqueId.startsWith("[test-template:", uniqueId.lastIndexOf('/') + 1);
+    }
+
+    /**
+     * Whether this is the context of a {@code @TestFactory} method, which JUnit runs as a container, so
+     * {@link TestWatcher} never hears of it. Like a test template it differs from a {@code @Test} method only
+     * in the type of its last unique ID segment, {@code test-factory}
+     * ({@code TestFactoryTestDescriptor.SEGMENT_TYPE}).
+     */
+    private static boolean isTestFactory(ExtensionContext context) {
+        String uniqueId = context.getUniqueId();
+        return uniqueId.startsWith("[test-factory:", uniqueId.lastIndexOf('/') + 1);
     }
 
     /**

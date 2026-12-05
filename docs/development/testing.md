@@ -48,6 +48,7 @@ each failure against core's changelog:
 | Pin test: exact values per seeding source | `RdgExtensionFactoryPinEngineTest` | You touch how a scope gets its seed. See [determinism](determinism-and-compatibility.md#how-to-check-that-you-changed-nothing). |
 | Equivalence with core | `RdgExtensionTest` | You touch injection: the injected configuration or session must equal one built through core from the same seed. |
 | Scopes | `RdgExtensionScopeEngineTest` | You touch class-level methods, constructors or sessions. |
+| Failures outside a test | `RdgExtensionContainerFailureEngineTest` | You touch a callback that reports a failure which JUnit gives to a container or a dynamic test: each is reported once, and its printed command replays it. |
 | Replay commands | `RdgExtensionReplayEngineTest`, `JunitReplayExampleTest` | You touch the printed commands or the `rdg.junit.*` settings. |
 | Context runner | `RdgAutoConfigurationTest`, `RdgRecipeExclusivityTest` | You add or change a property; `ApplicationContextRunner` also shows startup failures. |
 | Full context and slice | `RdgFullContextTest`, `RdgTestSliceTest`, `RdgTestImportTest` | You touch the beans or `@RdgTest`. |

@@ -51,6 +51,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The JUnit extension reports the seed of failures that JUnit does not report as a failed test, which until now
+  printed nothing and published no report entry: a failing `@BeforeAll` or `@AfterAll` method and a failing
+  `PER_CLASS` constructor report the class-scoped seed, with replay commands that set only
+  `RDG_JUNIT_CLASS_RECIPE` or `rdg.junit.class-recipe`; a failing `@TestFactory` method, its constructor and its
+  `@BeforeEach` and `@AfterEach` methods, and a failing dynamic test report the seed of the `@TestFactory` method.
+  A dynamic test is named `'<factory method> [<position>]'`, or by its display name with
+  `rdg.junit.redact-invocation-names=false`. A parameterized test whose `@MethodSource` factory took a parameter
+  from the extension and none of whose invocations started, as when the factory throws, reports the class-scoped
+  seed as well. `RdgExtension` now also implements `LifecycleMethodExecutionExceptionHandler` and
+  `InvocationInterceptor`. The Javadoc of `RdgExtension` lists the four failures that JUnit shows to no extension.
 - The JUnit extension's failure line writes the seed in ASCII digits under every default locale. Under a locale
   with other digits, such as `ar-EG`, it printed `@RdgSeed(٤٢L)`, which is not a Java literal.
 - A change to the starter's `additional-spring-configuration-metadata.json` now recompiles the module, so the

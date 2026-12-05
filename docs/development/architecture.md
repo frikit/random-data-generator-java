@@ -36,8 +36,9 @@ Until core is on Maven Central, the core jar comes from Maven local: `scripts/in
 
 `junit/src/main/java/io/github/frikit/rdg/junit/` holds two public types.
 
-- **`RdgExtension`** implements `BeforeEachCallback`, `ParameterResolver` and `TestWatcher`. It resolves parameters
-  of type `RandomDataGenerator`, `GeneratorConfig` and `GeneratorConfig.Builder`, all seeded with the test's seed.
+- **`RdgExtension`** implements `BeforeEachCallback`, `ParameterResolver`, `TestWatcher`,
+  `LifecycleMethodExecutionExceptionHandler` and `InvocationInterceptor`. It resolves parameters of type
+  `RandomDataGenerator`, `GeneratorConfig` and `GeneratorConfig.Builder`, all seeded with the test's seed.
 - **`@RdgSeed`** pins a numeric or a text seed on a method or a class, and is meta-annotated with
   `@ExtendWith(RdgExtension.class)`, so it registers the extension on its own.
 
@@ -54,6 +55,13 @@ Inside the extension:
   property, then the `RDG_JUNIT_*` environment variable.
 - **Failure output.** `testFailed` publishes the report entries `rdg.seed` and `rdg.recipe` and prints the seed, the
   clock source, the class-scoped seeds and copyable Gradle and Maven replay commands to `System.err`.
+- **Failures that are not a failed test.** JUnit calls `TestWatcher` for tests only, so the other callbacks report
+  what it never sees, through the same `report` method: the exception handlers for `@BeforeAll` and `@AfterAll`
+  methods, and the interceptors for a `PER_CLASS` constructor, a `@TestFactory` method and a dynamic test, whose
+  seed is its `@TestFactory` method's. Nothing tells an extension that a `@MethodSource` factory failed, so a
+  `FactoryWatch` in the store of the parameterized test reports the class-scoped seed when JUnit closes that store
+  and no invocation has started. `RdgExtensionContainerFailureEngineTest` covers each of them, and the class
+  Javadoc lists the failures that no callback shows.
 
 ## jackson
 

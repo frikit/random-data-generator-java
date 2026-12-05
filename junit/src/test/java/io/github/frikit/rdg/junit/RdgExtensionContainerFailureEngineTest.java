@@ -1,0 +1,713 @@
+/*
+ * Copyright (c) 2026 random-data-generator contributors
+ *
+ * Licensed under the MIT License. See LICENSE in the project root for license information.
+ */
+package io.github.frikit.rdg.junit;
+
+import static io.github.frikit.rdg.junit.EngineTestSupport.draw;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+import static org.junit.jupiter.api.DynamicContainer.dynamicContainer;
+import static org.junit.jupiter.api.DynamicTest.dynamicTest;
+
+import io.github.frikit.rdg.generator.RandomDataGenerator;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.DynamicNode;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.platform.engine.reporting.ReportEntry;
+import org.junit.platform.testkit.engine.EngineExecutionResults;
+
+/**
+ * Verifies that a failure which JUnit reports for a container or for a dynamic test, and so never passes to
+ * {@code TestWatcher}, still reports the seed that produced its data, once, with replay commands that give the
+ * failing code the same values again: a {@code @BeforeAll} or {@code @AfterAll} method, a {@code PER_CLASS}
+ * constructor, a {@code @MethodSource} factory, a {@code @TestFactory} method with its lifecycle methods, and a
+ * dynamic test. An aborted method reports nothing, and neither does code that took no generated data.
+ */
+class RdgExtensionContainerFailureEngineTest {
+
+    private static final Pattern GRADLE_CLASS_REPLAY = Pattern.compile(
+            "Replay with Gradle: RDG_JUNIT_CLASS_RECIPE='([^']+)' \\./gradlew test --tests '([^']+)' --rerun\\R");
+    private static final Pattern MAVEN_CLASS_REPLAY =
+            Pattern.compile("Replay with Maven: mvn test -Dtest='([^']+)' -Drdg\\.junit\\.class-recipe='([^']+)'\\R");
+    private static final Pattern GRADLE_REPLAY = Pattern.compile(
+            "Replay with Gradle: RDG_JUNIT_RECIPE=(base64:[A-Za-z0-9_-]+) \\./gradlew test --tests '([^']+)' --rerun");
+
+    /** What each fixture drew, in the order of the runs of one test. */
+    static final List<Integer> VALUES = new CopyOnWriteArrayList<>();
+
+    @Test
+    void aFailingBeforeAllMethodReportsTheClassScopedSeedAndItsCommandReplaysIt() {
+        EngineTestSupport.Captured first = runClassFailure(BeforeAllFailingFixture.class);
+
+        String seed = singleEntry(first.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(singleEntry(first.results(), RdgExtension.RECIPE_REPORT_ENTRY_KEY)
+                .contains("seed=" + seed));
+        assertTrue(
+                first.stderr()
+                        .contains("random-data-generator: a @BeforeAll method of 'BeforeAllFailingFixture' failed with"
+                                + " class-scoped seed " + seed + ". Annotate 'BeforeAllFailingFixture' with @RdgSeed("
+                                + seed + "L) to reproduce this run."),
+                first.stderr());
+        assertEquals(List.of(draw(EngineTestSupport.newSession(Long.parseLong(seed)))), VALUES);
+        assertClassReplayRepeatsTheValues(BeforeAllFailingFixture.class, first.stderr());
+    }
+
+    @Test
+    void aFailingBeforeAllMethodOfAPinnedClassNamesThePinnedSeed() {
+        EngineTestSupport.Captured run = runClassFailure(PinnedBeforeAllFailingFixture.class);
+
+        assertEquals("42", singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY));
+        assertTrue(
+                run.stderr()
+                        .contains("random-data-generator: a @BeforeAll method of 'PinnedBeforeAllFailingFixture' failed"
+                                + " with pinned class-scoped seed 42." + System.lineSeparator()),
+                run.stderr());
+    }
+
+    @Test
+    void aFailingAfterAllMethodReportsTheClassScopedSeed() {
+        EngineTestSupport.Captured first = runClassFailure(AfterAllFailingFixture.class);
+
+        String seed = singleEntry(first.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(
+                first.stderr()
+                        .contains("random-data-generator: an @AfterAll method of 'AfterAllFailingFixture' failed with"
+                                + " class-scoped seed " + seed + "."),
+                first.stderr());
+        assertClassReplayRepeatsTheValues(AfterAllFailingFixture.class, first.stderr());
+    }
+
+    @Test
+    void aFailingPerClassConstructorReportsTheClassScopedSeed() {
+        EngineTestSupport.Captured first = runClassFailure(PerClassConstructorFailingFixture.class);
+
+        String seed = singleEntry(first.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(
+                first.stderr()
+                        .contains("random-data-generator: the constructor of 'PerClassConstructorFailingFixture' failed"
+                                + " with class-scoped seed " + seed + "."),
+                first.stderr());
+        assertClassReplayRepeatsTheValues(PerClassConstructorFailingFixture.class, first.stderr());
+    }
+
+    @Test
+    void aFailingConstructorOfAParameterizedClassInvocationReportsTheSeedOfItsClass() {
+        EngineTestSupport.Captured first = runClassFailure(ParameterizedClassConstructorFailingFixture.class);
+
+        String seed = singleEntry(first.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(
+                first.stderr()
+                        .contains("random-data-generator: the constructor of"
+                                + " 'ParameterizedClassConstructorFailingFixture' failed with class-scoped seed " + seed
+                                + "."),
+                first.stderr());
+        assertClassReplayRepeatsTheValues(ParameterizedClassConstructorFailingFixture.class, first.stderr());
+    }
+
+    @Test
+    void aFailingNestedBeforeAllMethodAlsoRestoresTheEnclosingClass() {
+        EngineTestSupport.Captured first = runClassFailure(NestedBeforeAllFailingFixture.class);
+
+        singleEntry(first.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(
+                first.stderr().contains("random-data-generator: a @BeforeAll method of 'Inner' failed with"),
+                first.stderr());
+        assertTrue(
+                first.stderr()
+                        .contains(
+                                "random-data-generator: class-scoped configuration of 'NestedBeforeAllFailingFixture'"),
+                first.stderr());
+        assertTrue(first.stderr().contains("L) and keep the failing class's @RdgSeed."), first.stderr());
+        Matcher gradle = GRADLE_CLASS_REPLAY.matcher(first.stderr());
+        assertTrue(gradle.find(), first.stderr());
+        assertEquals(
+                List.of(
+                        NestedBeforeAllFailingFixture.class.getCanonicalName(),
+                        NestedBeforeAllFailingFixture.Inner.class.getCanonicalName()),
+                Stream.of(gradle.group(1).split(","))
+                        .map(entry -> entry.substring(0, entry.indexOf('=')))
+                        .toList(),
+                "the enclosing class comes first, then the class that failed");
+        assertEquals(NestedBeforeAllFailingFixture.class.getName(), gradle.group(2));
+
+        EngineTestSupport.run(NestedBeforeAllFailingFixture.class, Map.of("rdg.junit.class-recipe", gradle.group(1)));
+
+        assertEquals(4, VALUES.size());
+        assertEquals(VALUES.subList(0, 2), VALUES.subList(2, 4), "the outer and the nested @BeforeAll data");
+    }
+
+    @Test
+    void aClassLevelFailureThatTookNoGeneratedDataReportsNothing() {
+        EngineTestSupport.Captured run = EngineTestSupport.runCapturingStderr(PlainBeforeAllFailingFixture.class);
+
+        run.results().containerEvents().assertStatistics(stats -> stats.failed(1));
+        assertNothingReported(run);
+    }
+
+    @Test
+    void anAbortedBeforeAllMethodReportsNothing() {
+        EngineTestSupport.Captured run = EngineTestSupport.runCapturingStderr(AbortedBeforeAllFixture.class);
+
+        run.results()
+                .containerEvents()
+                .assertStatistics(stats -> stats.aborted(1).failed(0));
+        assertNothingReported(run);
+    }
+
+    @Test
+    void aFailingPerMethodConstructorIsReportedOnceAsItsTest() {
+        EngineTestSupport.Captured run = EngineTestSupport.runCapturingStderr(PerMethodConstructorFailingFixture.class);
+
+        run.results().testEvents().assertStatistics(stats -> stats.failed(1));
+        String seed = singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(
+                run.stderr().contains("random-data-generator: test 'never()' failed with seed " + seed), run.stderr());
+        assertFalse(run.stderr().contains("the constructor of"), run.stderr());
+    }
+
+    @Test
+    void aFailingBeforeEachMethodIsReportedOnceAsItsTest() {
+        EngineTestSupport.Captured run = EngineTestSupport.runCapturingStderr(BeforeEachFailingFixture.class);
+
+        run.results().testEvents().assertStatistics(stats -> stats.failed(1));
+        singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY);
+        singleEntry(run.results(), RdgExtension.RECIPE_REPORT_ENTRY_KEY);
+    }
+
+    @Test
+    void aFailingMethodSourceFactoryReportsTheClassScopedSeedAndItsCommandReplaysIt() {
+        EngineTestSupport.Captured first = runClassFailure(FactoryFailingFixture.class);
+
+        String seed = singleEntry(first.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(
+                first.stderr()
+                        .contains("random-data-generator: no invocation of 'never(int)' started after its @MethodSource"
+                                + " factory took the class-scoped configuration of 'FactoryFailingFixture', which used"
+                                + " seed " + seed + ". If the factory failed, annotate"
+                                + " 'FactoryFailingFixture' with @RdgSeed(" + seed + "L) to reproduce this run."),
+                first.stderr());
+        assertClassReplayRepeatsTheValues(FactoryFailingFixture.class, first.stderr());
+    }
+
+    @Test
+    void aFailingMethodSourceFactoryOfAPinnedClassNamesThePinnedSeed() {
+        EngineTestSupport.Captured run = runClassFailure(PinnedFactoryFailingFixture.class);
+
+        assertEquals("42", singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY));
+        assertTrue(
+                run.stderr()
+                        .contains("the class-scoped configuration of 'PinnedFactoryFailingFixture', which used pinned"
+                                + " seed 42." + System.lineSeparator()),
+                run.stderr());
+    }
+
+    @Test
+    void aFactoryThatGivesNoArgumentsReportsTheClassScopedSeed() {
+        EngineTestSupport.Captured run = runClassFailure(EmptyFactoryFixture.class);
+
+        singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(run.stderr().contains("no invocation of 'never(int)' started"), run.stderr());
+    }
+
+    @Test
+    void aFactoryWhoseInvocationsRunReportsNothing() {
+        EngineTestSupport.Captured run = EngineTestSupport.runCapturingStderr(PassingFactoryFixture.class);
+
+        run.results().testEvents().assertStatistics(stats -> stats.succeeded(1).failed(0));
+        assertNothingReported(run);
+    }
+
+    @Test
+    void anInvocationThatFailsInItsConstructorCountsAsStarted() {
+        EngineTestSupport.Captured run =
+                EngineTestSupport.runCapturingStderr(FactoryThenConstructorFailingFixture.class);
+
+        run.results().testEvents().assertStatistics(stats -> stats.failed(1));
+        assertNothingReported(run);
+    }
+
+    @Test
+    void aFailingTestFactoryMethodReportsItsSeedAndItsCommandReplaysIt() {
+        EngineTestSupport.Captured first = runClassFailure(TestFactoryMethodFailingFixture.class);
+
+        String seed = singleEntry(first.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(
+                first.stderr()
+                        .contains("random-data-generator: test 'generated(RandomDataGenerator)' failed with seed "
+                                + seed + ". Annotate it with @RdgSeed(" + seed + "L) to reproduce this run."),
+                first.stderr());
+        assertTestReplayRepeatsTheValues(TestFactoryMethodFailingFixture.class, first.stderr());
+    }
+
+    @Test
+    void aFailingLifecycleMethodOfATestFactoryMethodReportsItsSeed() {
+        for (Class<?> fixture : List.of(
+                TestFactoryBeforeEachFailingFixture.class,
+                TestFactoryAfterEachFailingFixture.class,
+                TestFactoryConstructorFailingFixture.class)) {
+            EngineTestSupport.Captured first = runClassFailure(fixture);
+
+            String seed = singleEntry(first.results(), RdgExtension.REPORT_ENTRY_KEY);
+            assertTrue(
+                    first.stderr().contains("random-data-generator: test 'generated()' failed with seed " + seed + "."),
+                    first.stderr());
+            assertTestReplayRepeatsTheValues(fixture, first.stderr());
+        }
+    }
+
+    @Test
+    void aFailingDynamicTestReportsTheSeedOfItsFactoryMethodAndItsCommandReplaysIt() {
+        VALUES.clear();
+        EngineTestSupport.Captured first = EngineTestSupport.runCapturingStderr(DynamicFailingFixture.class);
+
+        first.results()
+                .testEvents()
+                .assertStatistics(stats -> stats.succeeded(1).failed(1));
+        String seed = singleEntry(first.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(singleEntry(first.results(), RdgExtension.RECIPE_REPORT_ENTRY_KEY)
+                .contains("seed=" + seed));
+        assertTrue(
+                first.stderr()
+                        .contains("random-data-generator: dynamic test 'generated(RandomDataGenerator) [2]' failed with"
+                                + " seed " + seed + ". Annotate its @TestFactory method with @RdgSeed(" + seed
+                                + "L) to reproduce this run."),
+                first.stderr());
+        assertFalse(first.stderr().contains("rejects "), "the display name may hold generated data");
+        assertFalse(first.stderr().contains("class-scoped configuration"), first.stderr());
+        assertTestReplayRepeatsTheValues(DynamicFailingFixture.class, first.stderr());
+    }
+
+    @Test
+    void aFailingDynamicTestIsNamedByItsDisplayNameWhenNamesAreNotRedacted() {
+        EngineTestSupport.Captured run = EngineTestSupport.runCapturingStderr(
+                DynamicFailingFixture.class, Map.of("rdg.junit.redact-invocation-names", "false"));
+
+        String seed = singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(
+                Pattern.compile("random-data-generator: dynamic test 'rejects -?[0-9]+' failed with seed " + seed
+                                + "\\.")
+                        .matcher(run.stderr())
+                        .find(),
+                run.stderr());
+    }
+
+    @Test
+    void aFailingDynamicTestInsideAContainerIsNamedByItsPath() {
+        EngineTestSupport.Captured run = EngineTestSupport.runCapturingStderr(NestedDynamicFailingFixture.class);
+
+        run.results().testEvents().assertStatistics(stats -> stats.succeeded(2).failed(1));
+        assertEquals("42", singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY));
+        assertTrue(
+                run.stderr()
+                        .contains("random-data-generator: dynamic test 'generated(RandomDataGenerator) [2.2]' failed"
+                                + " with pinned seed 42." + System.lineSeparator()),
+                run.stderr());
+    }
+
+    @Test
+    void anAbortedDynamicTestReportsNothing() {
+        EngineTestSupport.Captured run = EngineTestSupport.runCapturingStderr(AbortedDynamicFixture.class);
+
+        run.results().testEvents().assertStatistics(stats -> stats.aborted(1).failed(0));
+        assertNothingReported(run);
+    }
+
+    private static EngineTestSupport.Captured runClassFailure(Class<?> fixture) {
+        VALUES.clear();
+        EngineTestSupport.Captured run = EngineTestSupport.runCapturingStderr(fixture);
+        run.results().containerEvents().assertStatistics(stats -> stats.failed(1));
+        run.results().testEvents().assertStatistics(stats -> stats.failed(0));
+        return run;
+    }
+
+    /** Feeds the class recipes of the printed commands back and expects the fixture to draw what it drew. */
+    private static void assertClassReplayRepeatsTheValues(Class<?> fixture, String stderr) {
+        Matcher gradle = GRADLE_CLASS_REPLAY.matcher(stderr);
+        Matcher maven = MAVEN_CLASS_REPLAY.matcher(stderr);
+        assertTrue(gradle.find(), "stderr should print a Gradle command with the class recipe only, was: " + stderr);
+        assertTrue(maven.find(), "stderr should print a Maven command with the class recipe only, was: " + stderr);
+        assertEquals(
+                fixture.getCanonicalName(),
+                gradle.group(1).substring(0, gradle.group(1).indexOf('=')));
+        assertEquals(fixture.getName(), gradle.group(2));
+        assertEquals(fixture.getName(), maven.group(1));
+        assertEquals(gradle.group(1), maven.group(2), "both commands must carry the same class recipe");
+        List<Integer> failing = List.copyOf(VALUES);
+        assertFalse(failing.isEmpty(), "the fixture draws before it fails");
+
+        VALUES.clear();
+        EngineTestSupport.run(fixture, Map.of("rdg.junit.class-recipe", gradle.group(1)));
+
+        assertEquals(failing, List.copyOf(VALUES));
+    }
+
+    /** Feeds the test recipe of the printed command back and expects the fixture to draw what it drew. */
+    private static void assertTestReplayRepeatsTheValues(Class<?> fixture, String stderr) {
+        Matcher gradle = GRADLE_REPLAY.matcher(stderr);
+        assertTrue(gradle.find(), stderr);
+        assertEquals(fixture.getName(), gradle.group(2));
+        List<Integer> failing = List.copyOf(VALUES);
+        assertFalse(failing.isEmpty(), "the fixture draws before it fails");
+
+        VALUES.clear();
+        EngineTestSupport.run(fixture, Map.of("rdg.junit.recipe", gradle.group(1)));
+
+        assertEquals(failing, List.copyOf(VALUES));
+    }
+
+    private static String singleEntry(EngineExecutionResults results, String key) {
+        return EngineTestSupport.singleReportEntry(results, key);
+    }
+
+    private static void assertNothingReported(EngineTestSupport.Captured run) {
+        assertEquals(
+                List.of(),
+                run.results().allEvents().reportingEntryPublished().stream()
+                        .map(event -> event.getRequiredPayload(ReportEntry.class))
+                        .toList());
+        assertEquals("", run.stderr());
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class BeforeAllFailingFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void never() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @RdgSeed(42L)
+    static class PinnedBeforeAllFailingFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void never() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class PlainBeforeAllFailingFixture {
+
+        @BeforeAll
+        static void setUp() {
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void never() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class AbortedBeforeAllFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            Assumptions.abort("intentional fixture abort");
+        }
+
+        @Test
+        void never() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class AfterAllFailingFixture {
+
+        @Test
+        void passes() {}
+
+        @AfterAll
+        static void tearDown(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+    static class PerClassConstructorFailingFixture {
+
+        PerClassConstructorFailingFixture(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void never() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    @ParameterizedClass
+    @MethodSource("values")
+    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+    static class ParameterizedClassConstructorFailingFixture {
+
+        @Parameter
+        int value;
+
+        static Stream<Integer> values() {
+            return Stream.of(1);
+        }
+
+        ParameterizedClassConstructorFailingFixture(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void never() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class NestedBeforeAllFailingFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+        }
+
+        @Nested
+        class Inner {
+
+            @BeforeAll
+            static void setUpInner(RandomDataGenerator fake) {
+                VALUES.add(draw(fake));
+                throw new IllegalStateException("intentional fixture failure");
+            }
+
+            @Test
+            void never() {}
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class PerMethodConstructorFailingFixture {
+
+        PerMethodConstructorFailingFixture(RandomDataGenerator fake) {
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void never() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class BeforeEachFailingFixture {
+
+        @BeforeEach
+        void setUp(RandomDataGenerator fake) {
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void never() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class FactoryFailingFixture {
+
+        static Stream<Integer> values(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @ParameterizedTest
+        @MethodSource("values")
+        void never(int value) {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @RdgSeed(42L)
+    static class PinnedFactoryFailingFixture {
+
+        static Stream<Integer> values(RandomDataGenerator fake) {
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @ParameterizedTest
+        @MethodSource("values")
+        void never(int value) {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class EmptyFactoryFixture {
+
+        static Stream<Integer> values(RandomDataGenerator fake) {
+            return Stream.empty();
+        }
+
+        @ParameterizedTest
+        @MethodSource("values")
+        void never(int value) {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class PassingFactoryFixture {
+
+        static Stream<Integer> values(RandomDataGenerator fake) {
+            return Stream.of(draw(fake));
+        }
+
+        @ParameterizedTest
+        @MethodSource("values")
+        void passes(int value) {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    static class FactoryThenConstructorFailingFixture {
+
+        FactoryThenConstructorFailingFixture() {
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        static Stream<Integer> values(RandomDataGenerator fake) {
+            return Stream.of(draw(fake));
+        }
+
+        @ExtendWith(RdgExtension.class)
+        @ParameterizedTest
+        @MethodSource("values")
+        void never(int value) {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class TestFactoryMethodFailingFixture {
+
+        @TestFactory
+        Stream<DynamicNode> generated(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class TestFactoryBeforeEachFailingFixture {
+
+        @BeforeEach
+        void setUp(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @TestFactory
+        Stream<DynamicNode> generated() {
+            return Stream.of(dynamicTest("never", () -> {}));
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class TestFactoryAfterEachFailingFixture {
+
+        @TestFactory
+        Stream<DynamicNode> generated() {
+            return Stream.empty();
+        }
+
+        @AfterEach
+        void tearDown(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class TestFactoryConstructorFailingFixture {
+
+        TestFactoryConstructorFailingFixture(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @TestFactory
+        Stream<DynamicNode> generated() {
+            return Stream.empty();
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class DynamicFailingFixture {
+
+        @TestFactory
+        Stream<DynamicNode> generated(RandomDataGenerator fake) {
+            int value = draw(fake);
+            VALUES.add(value);
+            return Stream.of(
+                    dynamicTest("accepts", () -> {}),
+                    dynamicTest("rejects " + value, () -> fail("intentional fixture failure")));
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    static class NestedDynamicFailingFixture {
+
+        @RdgSeed(42L)
+        @TestFactory
+        Stream<DynamicNode> generated(RandomDataGenerator fake) {
+            return Stream.of(
+                    dynamicTest("accepts", () -> {}),
+                    dynamicContainer(
+                            "group",
+                            Stream.of(
+                                    dynamicTest("accepts", () -> {}),
+                                    dynamicTest("rejects", () -> fail("intentional fixture failure")))));
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class AbortedDynamicFixture {
+
+        @TestFactory
+        Stream<DynamicNode> generated(RandomDataGenerator fake) {
+            return Stream.of(dynamicTest("aborts", () -> Assumptions.abort("intentional fixture abort")));
+        }
+    }
+}

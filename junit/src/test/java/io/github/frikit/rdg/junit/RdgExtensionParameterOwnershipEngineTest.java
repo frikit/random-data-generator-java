@@ -85,8 +85,8 @@ class RdgExtensionParameterOwnershipEngineTest {
     }
 
     @Test
-    void springsExtensionInAnInstanceFieldTakesPartInTheMethodsOnly() {
-        assertAllPass(InstanceFieldSpringFixture.class, 1);
+    void springsExtensionInAnInstanceFieldTakesPartOnceItsInstanceExists() {
+        assertAllPass(InstanceFieldSpringFixture.class, 2);
     }
 
     @Test
@@ -330,6 +330,25 @@ class RdgExtensionParameterOwnershipEngineTest {
             assertSame(config, fromConstructor);
             assertSame(SpringExtension.BEAN, autowired);
             assertEquals(7L, config.getSeed().orElseThrow());
+        }
+
+        /** The instance around a nested class exists, with the extensions of its fields, before the nested one. */
+        @Nested
+        class Inner {
+
+            private final GeneratorConfig bean;
+
+            @Autowired
+            Inner(GeneratorConfig bean) {
+                this.bean = bean;
+            }
+
+            @Test
+            @RdgSeed(7L)
+            void theConstructorOfANestedClassIsSprings(GeneratorConfig config) {
+                assertSame(SpringExtension.BEAN, bean);
+                assertEquals(7L, config.getSeed().orElseThrow());
+            }
         }
     }
 

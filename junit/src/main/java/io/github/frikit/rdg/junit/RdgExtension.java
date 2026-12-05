@@ -84,7 +84,8 @@ import org.opentest4j.TestAbortedException;
  *       inherits extensions from;</li>
  *   <li>{@code @ExtendWith} on the test method;</li>
  *   <li>a {@code @RegisterExtension} field of that type: a static field for the whole test, an instance field
- *       for its methods, because JUnit registers it after the constructor.</li>
+ *       for its methods and for the constructor of a {@code @Nested} class inside its class, because JUnit
+ *       registers it after the constructor of its own class.</li>
  * </ul>
  *
  * <p>Some cases are out of the extension's sight and fail as a parameter of two resolvers when Spring
@@ -544,7 +545,9 @@ public final class RdgExtension
      * the extensions of a test, so a registration that leaves no such trace is not seen.
      */
     private static Optional<Class<?>> springExtension(ParameterContext parameterContext, ExtensionContext context) {
-        boolean constructor = parameterContext.getDeclaringExecutable() instanceof Constructor<?>;
+        @Nullable Class<?> constructed = parameterContext.getDeclaringExecutable() instanceof Constructor<?> constructor
+                ? constructor.getDeclaringClass()
+                : null;
         List<Class<?>> registered = new ArrayList<>();
         for (Optional<ExtensionContext> current = Optional.of(context);
                 current.isPresent();
@@ -554,9 +557,11 @@ public final class RdgExtension
             current.get().getTestClass().ifPresent(testClass -> {
                 registered.addAll(extendedWith(testClass));
                 for (Field field : AnnotationSupport.findAnnotatedFields(testClass, RegisterExtension.class)) {
-                    // JUnit registers the extension of an instance field once the instance exists, which is
-                    // after its constructor.
-                    if (Modifier.isStatic(field.getModifiers()) || !constructor) {
+                    // JUnit registers the extension of an instance field once its instance exists: after the
+                    // constructor of the class that has the field, and before that of a @Nested class in it.
+                    if (Modifier.isStatic(field.getModifiers())
+                            || constructed == null
+                            || !field.getDeclaringClass().isAssignableFrom(constructed)) {
                         registered.add(field.getType());
                     }
                 }

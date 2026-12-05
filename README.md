@@ -105,9 +105,16 @@ class CheckoutTest {
 }
 ```
 
-The extension also injects a seeded `GeneratorConfig`. In a test that runs with Spring's
-`SpringExtension` it leaves to Spring a parameter that Spring resolves, such as an `@Autowired GeneratorConfig`, and
-everywhere it leaves to JUnit an argument of a parameterized test. A failing `@BeforeAll` or `@AfterAll` method, `PER_CLASS`
+The extension also injects a seeded `GeneratorConfig`. It leaves to JUnit an argument of a parameterized test, and
+leaves a parameter to Spring exactly when Spring's `SpringExtension`, or a subclass of it, is registered for that
+call and its own `supportsParameter` accepts the parameter, as it does for an `@Autowired GeneratorConfig`. The
+extension reads the registration from `@ExtendWith` on the test class, its enclosing classes or the test method
+(also through `@SpringBootTest` or `@RdgTest`), from a static `@RegisterExtension` field, and from an instance one
+where JUnit has registered it, after creating the instance that holds it; a constructor sees only its own class and
+the classes around it. A
+`SpringExtension` registered through the service loader or with `@ExtendWith` on a field or a parameter is not seen,
+and a parameter that Spring also resolves then fails with competing resolvers. The `RdgExtension` Javadoc gives the
+full rule. A failing `@BeforeAll` or `@AfterAll` method, `PER_CLASS`
 constructor or `@TestFactory` method reports its seed in the same way as a
 failing test, and so does a dynamic test that throws. The `rdg.junit.recipe` and `rdg.junit.class-recipe` system
 properties or JUnit configuration parameters, or the `RDG_JUNIT_RECIPE` and `RDG_JUNIT_CLASS_RECIPE` environment

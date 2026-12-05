@@ -94,12 +94,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `RdgExtension` resolves only the parameters that are its own. A `RandomDataGenerator`, `GeneratorConfig` or
   `GeneratorConfig.Builder` parameter that Spring's `SpringExtension` resolves, or that takes an argument of a
   `@ParameterizedTest` or of a `@ParameterizedClass` constructor, is left to Spring or to JUnit. Before, such a
-  test failed with "Discovered multiple competing ParameterResolvers". In a test that declares the
-  `SpringExtension` (with `@ExtendWith` on the class or the test method, for example through `@SpringBootTest`,
-  or in a `@RegisterExtension` field) the extension asks that extension's own `supportsParameter`, so it follows
-  Spring for `@Autowired`, `@Qualifier`, `@Value` and bean overrides such as `@MockitoBean` on a parameter and
-  for every constructor that Spring autowires. In a test without the `SpringExtension` it resolves every
-  parameter of its types as before, whatever annotations the parameter carries. The parameters beside Spring's
+  test failed with "Discovered multiple competing ParameterResolvers". Where the `SpringExtension` or a subclass
+  of it is registered for the call (with `@ExtendWith` on the class, an enclosing class or the test method, for
+  example through `@SpringBootTest`, in a static `@RegisterExtension` field of any declared type, or in an
+  instance one once its instance exists, which under `@TestInstance(PER_CLASS)` includes static `@BeforeAll`,
+  `@AfterAll` and factory methods) the extension asks the registered extension's own `supportsParameter`, so it
+  follows Spring for `@Autowired`, `@Qualifier`, `@Value` and bean overrides such as `@MockitoBean` on a
+  parameter and for every constructor that Spring autowires, and follows a subclass that overrides the method. A
+  constructor sees the registrations of its own class and of the classes around it, not those of a `@Nested`
+  class inside it. Everywhere else it resolves every parameter of its types as before, whatever annotations the
+  parameter carries; a `SpringExtension` registered through the service loader or with `@ExtendWith` on a field
+  or a parameter is not seen, and such a test still fails with competing resolvers. The parameters beside Spring's
   still come from the extension, so a test can take the application's `@Autowired GeneratorConfig` and its own
   seeded `RandomDataGenerator`.
 - A printed replay command replays the failing run where it is pasted, also when the environment of that run has

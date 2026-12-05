@@ -25,6 +25,7 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -69,33 +70,52 @@ import org.opentest4j.TestAbortedException;
  * come from the extension, so a test can take an application's {@code @Autowired GeneratorConfig} and its own
  * seeded {@code RandomDataGenerator}.
  *
- * <p>It leaves a parameter to Spring only in a test that runs with Spring's {@code SpringExtension}, and
- * there it asks that extension: a parameter that {@code SpringExtension.supportsParameter} accepts is
- * Spring's. That is Spring's own rule in the version on the class path, such as a parameter with
- * {@code @Autowired}, {@code @Qualifier}, {@code @Value} or a bean override like {@code @MockitoBean}, and
- * every parameter of a constructor that Spring autowires because of {@code @Autowired} or {@code @Inject} on
- * it, {@code @TestConstructor(autowireMode = ALL)} or the {@code spring.test.constructor.autowire.mode=all}
- * setting. In a test without Spring's extension nobody else resolves a parameter, so the extension resolves
- * it whatever annotations it carries. The extension sees Spring's extension, or a subclass of it, where the
- * test declares it:
+ * <p>It leaves a parameter to Spring exactly when both hold: Spring's {@code SpringExtension}, or a subclass
+ * of it, is registered for the call of the parameter's constructor or method in one of the ways listed below,
+ * and that registered extension's own {@code supportsParameter} accepts the parameter. For Spring's class that
+ * is Spring's rule in the version on the class path, such as a parameter with {@code @Autowired},
+ * {@code @Qualifier}, {@code @Value} or a bean override like {@code @MockitoBean}, and every parameter of a
+ * constructor that Spring autowires because of {@code @Autowired} or {@code @Inject} on it,
+ * {@code @TestConstructor(autowireMode = ALL)} or the {@code spring.test.constructor.autowire.mode=all}
+ * setting; a subclass that overrides the method is asked itself. Everywhere else nobody else resolves the
+ * parameter, so the extension resolves it whatever annotations it carries. The registrations that the
+ * extension reads from the test:
  *
  * <ul>
  *   <li>{@code @ExtendWith} on the test class, directly, on a composed annotation such as
  *       {@code @SpringBootTest}, on a superclass or an interface, or on a class that a {@code @Nested} class
- *       inherits extensions from;</li>
- *   <li>{@code @ExtendWith} on the test method;</li>
- *   <li>a {@code @RegisterExtension} field of that type: a static field for the whole test, an instance field
- *       for the methods of an instance and for the constructor of a {@code @Nested} class inside its class,
- *       because JUnit registers it once its instance exists: not for the constructor of its own class and not
- *       for a static method, such as a {@code @BeforeAll} method under the default lifecycle.</li>
+ *       inherits extensions from, and {@code @ExtendWith} on the test method. A new instance of the declared
+ *       class is asked.</li>
+ *   <li>A static {@code @RegisterExtension} field, whatever its declared type. The value of the field is
+ *       asked.</li>
+ *   <li>An instance {@code @RegisterExtension} field, where JUnit has registered it, which it does once it has
+ *       created the instance that holds it: for the methods that run with that instance, and with an instance
+ *       of a {@code @Nested} class inside it; under {@code @TestInstance(PER_CLASS)} on the class that holds it
+ *       also for its static {@code @BeforeAll} and {@code @AfterAll} methods and static factories, and for the
+ *       constructors and static methods of the nested classes inside it; under the default lifecycle for the
+ *       constructor of a nested class inside it when JUnit constructs the instance of the test itself. Not for
+ *       the constructor of its own class, not for static methods under the default lifecycle, and not for the
+ *       constructor of an instance that JUnit creates, under the default lifecycle, around the instance of a
+ *       test nested deeper. The value of the field is asked, except where no instance is in reach, which is
+ *       the constructor of a nested class under the default lifecycle: there a new instance of the declared
+ *       type of the field is asked, or of Spring's own class when that type is abstract or has no constructor
+ *       without parameters.</li>
  * </ul>
  *
+ * <p>A constructor has the registrations of its own class and of the classes around it, and those of the test
+ * method when JUnit constructs the instance of that test's class under the default lifecycle. JUnit constructs
+ * the instance around a {@code @Nested} test with the extensions of that instance's class, so a registration
+ * on a nested class or its methods has no part in the constructor of the class around it.
+ *
  * <p>Some cases are out of the extension's sight and fail as a parameter of two resolvers when Spring
- * supports the parameter too: a {@code SpringExtension} that is registered through the service loader, with
- * {@code @ExtendWith} on a field or a parameter, or in a {@code @RegisterExtension} field of another declared
- * type; and a {@code @BeforeParameterizedClassInvocation} or {@code @AfterParameterizedClassInvocation} method
- * that takes an argument of its parameterized class of one of the three types. Declare Spring's extension in
- * one of the ways above, and read that argument from the field or the constructor of the class instead.
+ * supports the parameter too: a {@code SpringExtension} that is registered through the service loader or with
+ * {@code @ExtendWith} on a field or a parameter; an instance field of a declared type that is not Spring's
+ * extension, such as {@code Extension}, for the constructor of a nested class; and a
+ * {@code @BeforeParameterizedClassInvocation} or {@code @AfterParameterizedClassInvocation} method that takes
+ * an argument of its parameterized class of one of the three types. A subclass in an instance field whose value
+ * decides otherwise than a new instance of its declared type is asked wrongly for the constructor of a nested
+ * class. Declare Spring's extension in one of the ways above, and read that argument from the field or the
+ * constructor of the class instead.
  *
  * <p><b>Scopes.</b> Test-method parameters and test-class constructor parameters (under the
  * default {@code PER_METHOD} lifecycle) share the test method's configuration. Parameters of
@@ -522,71 +542,154 @@ public final class RdgExtension
 
     /**
      * Whether Spring's {@code SpringExtension} resolves this parameter in this test, so that it is not this
-     * extension's: JUnit fails a parameter that two resolvers support. Two things must hold. Spring's extension
-     * takes part in the test, which {@link #springExtension} reads from the declarations of the test, and that
-     * extension supports the parameter, which a new instance of it says itself. Its
-     * {@code supportsParameter} is Spring's whole rule, whatever the version: a constructor that Spring
+     * extension's: JUnit fails a parameter that two resolvers support. Two things must hold. Spring's extension,
+     * or a subclass of it, takes part in the test, which {@link #springExtensions} reads from the declarations of
+     * the test, and that extension supports the parameter, which it says itself. Its {@code supportsParameter}
+     * is Spring's whole rule, whatever the version, or the rule of the subclass: a constructor that Spring
      * autowires, a parameter with one of Spring's injection annotations or with a bean override such as
      * {@code @MockitoBean}, and Spring's own types. Without Spring's extension in the test nobody else resolves
      * the parameter, whatever annotations it carries. The extension is found by name and called as a JUnit
      * {@code ParameterResolver}, because this module does not depend on Spring.
      */
     private static boolean resolvedBySpring(ParameterContext parameterContext, ExtensionContext extensionContext) {
-        return springExtension(parameterContext, extensionContext)
-                .map(spring -> (ParameterResolver) ReflectionSupport.newInstance(spring))
-                .filter(spring -> spring.supportsParameter(parameterContext, extensionContext))
-                .isPresent();
+        return springExtensions(parameterContext, extensionContext).stream()
+                .anyMatch(spring -> spring.supportsParameter(parameterContext, extensionContext));
     }
 
     /**
-     * Finds Spring's {@code SpringExtension} class when the test of this context registers it, or a subclass of
-     * it, in one of the ways that can be read from the test: {@code @ExtendWith} on the test class, directly, on
-     * a composed annotation such as {@code @SpringBootTest}, on a superclass or an interface, or on a class
-     * that JUnit lets a {@code @Nested} class inherit extensions from; {@code @ExtendWith} on the test method;
-     * and a {@code @RegisterExtension} field whose type is the extension. JUnit gives an extension no list of
-     * the extensions of a test, so a registration that leaves no such trace is not seen.
+     * Returns the Spring extensions that take part in the call of this parameter's constructor or method, in the
+     * ways that can be read from the test, as the resolvers to ask. JUnit gives an extension no list of the
+     * extensions of a test, so a registration that leaves no trace in the declarations is not seen.
+     *
+     * <ul>
+     *   <li>{@code @ExtendWith} on the test class, directly, on a composed annotation such as
+     *       {@code @SpringBootTest}, on a superclass or an interface, or on a class that JUnit lets a
+     *       {@code @Nested} class inherit extensions from, and {@code @ExtendWith} on the test method: a new
+     *       instance of the declared class, as JUnit creates one.</li>
+     *   <li>A static {@code @RegisterExtension} field: the value of the field, whatever its declared type.</li>
+     *   <li>An instance {@code @RegisterExtension} field, which JUnit registers once the instance that holds it
+     *       exists: see {@link #extensionInInstanceField}.</li>
+     * </ul>
+     *
+     * <p>A method sees the extensions of its test and of every class around it. A constructor sees those of its
+     * own class and of the classes around it, with those of the test method under the default lifecycle, and not
+     * those of a {@code @Nested} class inside it: JUnit constructs the instance around a nested test with the
+     * extensions of that instance's class.
      */
-    private static Optional<Class<?>> springExtension(ParameterContext parameterContext, ExtensionContext context) {
+    private static List<ParameterResolver> springExtensions(
+            ParameterContext parameterContext, ExtensionContext context) {
         Executable executable = parameterContext.getDeclaringExecutable();
-        List<Class<?>> registered = new ArrayList<>();
+        @Nullable Class<?> constructed =
+                executable instanceof Constructor<?> constructor ? constructor.getDeclaringClass() : null;
+        Set<Class<?>> declared = new LinkedHashSet<>();
+        List<ParameterResolver> registered = new ArrayList<>();
+        Set<Field> fields = new LinkedHashSet<>();
         for (Optional<ExtensionContext> current = Optional.of(context);
                 current.isPresent();
                 current = current.get().getParent()) {
+            Optional<Class<?>> testClass = current.get().getTestClass();
+            if (testClass.isEmpty()
+                    || constructed != null
+                            && testClass.get() != constructed
+                            && !encloses(testClass.get(), constructed)) {
+                continue;
+            }
             // Under the default lifecycle JUnit creates the test instance with the extensions of its method.
-            current.get().getTestMethod().ifPresent(method -> registered.addAll(extendedWith(method)));
-            current.get().getTestClass().ifPresent(testClass -> {
-                registered.addAll(extendedWith(testClass));
-                for (Field field : AnnotationSupport.findAnnotatedFields(testClass, RegisterExtension.class)) {
-                    if (Modifier.isStatic(field.getModifiers()) || instanceExistsFor(field, executable)) {
-                        registered.add(field.getType());
-                    }
+            current.get().getTestMethod().ifPresent(method -> declared.addAll(extendedWith(method)));
+            declared.addAll(extendedWith(testClass.get()));
+            for (Field field : AnnotationSupport.findAnnotatedFields(testClass.get(), RegisterExtension.class)) {
+                if (!fields.add(field)) {
+                    continue;
                 }
-            });
+                Optional<Object> value = Modifier.isStatic(field.getModifiers())
+                        ? ReflectionSupport.tryToReadFieldValue(field, null).toOptional()
+                        : extensionInInstanceField(field, testClass.get(), executable, context);
+                value.flatMap(RdgExtension::asSpringExtension).ifPresent(registered::add);
+            }
         }
-        return registered.stream()
-                .map(RdgExtension::springExtensionType)
-                .flatMap(Optional::stream)
-                .findFirst();
+        for (Class<?> type : declared) {
+            asSpringExtension(type).ifPresent(registered::add);
+        }
+        return registered;
     }
 
     /**
-     * Whether the instance that holds an instance field exists when JUnit calls this constructor or method.
-     * JUnit registers the extension of such a field once its instance exists. That is so for a method of an
-     * instance and for the constructor of a {@code @Nested} class inside the class that has the field. It is
-     * not so for the constructor of that class itself or of a subclass, and not for a static method, such as
-     * a {@code @BeforeAll} method under the default lifecycle.
+     * Returns the extension of an instance field of {@code testClass} when JUnit has registered it for this call.
+     * JUnit registers the field once it has created the instance that holds it, in the extensions of the test
+     * that it created the instance for.
+     *
+     * <p>When that instance is among the test instances of the context or of one of its parents, the field is
+     * registered and its value is the extension. That is so for a method, static or not, that runs with the
+     * instance; under the per-class lifecycle the instance exists before a static {@code @BeforeAll} method or
+     * factory, and before the constructor of a {@code @Nested} class inside it, under the default lifecycle it
+     * does not.
+     *
+     * <p>While JUnit constructs an instance under the default lifecycle, no instance is in reach, also not the
+     * one around a {@code @Nested} class. JUnit has created the instances around first, and registered their
+     * fields in the extensions of the test that it constructs for, which the constructor of that test's own class
+     * has; the declared type of the field then stands for its value. The constructor of an instance that JUnit
+     * creates around the instance of a test nested deeper has the extensions of its own class only, without
+     * those fields, and the field of the constructed class itself is not registered yet.
      */
-    private static boolean instanceExistsFor(Field field, Executable executable) {
-        if (executable instanceof Constructor<?> constructor) {
-            return !field.getDeclaringClass().isAssignableFrom(constructor.getDeclaringClass());
+    private static Optional<Object> extensionInInstanceField(
+            Field field, Class<?> testClass, Executable executable, ExtensionContext context) {
+        for (Optional<ExtensionContext> current = Optional.of(context);
+                current.isPresent();
+                current = current.get().getParent()) {
+            Optional<?> instance =
+                    current.get().getTestInstances().flatMap(instances -> instances.findInstance(testClass));
+            if (instance.isPresent()) {
+                return ReflectionSupport.tryToReadFieldValue(field, instance.get())
+                        .toOptional();
+            }
         }
-        return !Modifier.isStatic(executable.getModifiers());
+        if (executable instanceof Constructor<?> constructor
+                && context.getTestClass()
+                        .filter(constructor.getDeclaringClass()::equals)
+                        .isPresent()
+                && encloses(testClass, constructor.getDeclaringClass())) {
+            return Optional.of(field.getType());
+        }
+        return Optional.empty();
+    }
+
+    /** Whether an instance of {@code outer} exists around every instance of {@code constructed}. */
+    private static boolean encloses(Class<?> outer, Class<?> constructed) {
+        for (Class<?> inner = constructed;
+                inner.isMemberClass() && !Modifier.isStatic(inner.getModifiers());
+                inner = inner.getEnclosingClass()) {
+            if (inner.getEnclosingClass().isAssignableFrom(outer)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<Class<?>> extendedWith(AnnotatedElement element) {
         return AnnotationSupport.findRepeatableAnnotations(element, ExtendWith.class).stream()
                 .<Class<?>>flatMap(extendWith -> Arrays.stream(extendWith.value()))
                 .toList();
+    }
+
+    /**
+     * Returns the resolver to ask when this extension, or this extension type, is Spring's extension or a
+     * subclass of it: the extension itself, or a new instance of the type, as JUnit creates one. A type that
+     * cannot be created so, such as the abstract declared type of a field, is asked through a new instance of
+     * Spring's own class.
+     */
+    private static Optional<ParameterResolver> asSpringExtension(Object extension) {
+        Class<?> type = extension instanceof Class<?> declared ? declared : extension.getClass();
+        return springExtensionType(type).map(spring -> {
+            if (!(extension instanceof Class<?>)) {
+                return (ParameterResolver) extension;
+            }
+            // The constructor of an inner class takes the instance around it, so it has a parameter.
+            boolean creatable = !Modifier.isAbstract(type.getModifiers())
+                    && Arrays.stream(type.getDeclaredConstructors())
+                            .anyMatch(constructor -> constructor.getParameterCount() == 0);
+            Class<?> created = creatable ? type : spring;
+            return (ParameterResolver) ReflectionSupport.newInstance(created);
+        });
     }
 
     /** Returns Spring's extension class when this extension type is it or a subclass of it. */

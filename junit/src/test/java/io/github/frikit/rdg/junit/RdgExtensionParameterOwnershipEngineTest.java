@@ -20,11 +20,15 @@ import java.lang.annotation.Target;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.Extension;
+import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedClass;
@@ -87,12 +91,41 @@ class RdgExtensionParameterOwnershipEngineTest {
 
     @Test
     void springsExtensionInAnInstanceFieldTakesPartOnceItsInstanceExists() {
-        assertAllPass(InstanceFieldSpringFixture.class, 2);
+        assertAllPass(InstanceFieldSpringFixture.class, 3);
     }
 
     @Test
     void springsExtensionOnATestMethodTakesPartInThatTestOnly() {
         assertAllPass(MethodLevelSpringFixture.class, 2);
+    }
+
+    @Test
+    void springsExtensionInsideANestedClassTakesNoPartInTheConstructorAroundIt() {
+        assertAllPass(SpringInsideANestedClassFixture.class, 3);
+    }
+
+    @Test
+    void springsExtensionInAnInstanceFieldTakesPartInStaticMethodsUnderThePerClassLifecycle() {
+        assertAllPass(PerClassInstanceFieldFixture.class, 1);
+        assertAllPass(PerClassInstanceFieldFactoryFixture.class, 1);
+        assertAllPass(PerClassAroundANestedClassFixture.class, 2);
+    }
+
+    @Test
+    void aSubclassOfSpringsExtensionIsAskedItself() {
+        assertAllPass(DecliningDeclaredFixture.class, 1);
+        assertAllPass(DecliningInFieldsFixture.class, 1);
+    }
+
+    @Test
+    void springsExtensionInAStaticFieldOfAnotherDeclaredTypeTakesPart() {
+        assertAllPass(SupertypeFieldFixture.class, 1);
+    }
+
+    @Test
+    void aDeclaredTypeThatCannotBeCreatedIsAskedThroughSpringsOwnClass() {
+        assertAllPass(AbstractDeclaredFieldFixture.class, 1);
+        assertAllPass(ConfiguredDeclaredFieldFixture.class, 1);
     }
 
     @Test
@@ -356,6 +389,28 @@ class RdgExtensionParameterOwnershipEngineTest {
                 assertSame(SpringExtension.BEAN, bean);
                 assertEquals(7L, config.getSeed().orElseThrow());
             }
+
+            /**
+             * JUnit registers the field of the outermost instance for the test that it created the instances for:
+             * the constructor of the test's own class has it, and the constructor of the instance in between,
+             * which JUnit calls with the extensions of its own class, does not.
+             */
+            @Nested
+            class Deeper {
+
+                private final GeneratorConfig deeperBean;
+
+                @Autowired
+                Deeper(GeneratorConfig deeperBean) {
+                    this.deeperBean = deeperBean;
+                }
+
+                @Test
+                void theConstructorTwoLevelsDownIsSpringsAndTheOneInBetweenTheExtensions() {
+                    assertSame(SpringExtension.BEAN, deeperBean);
+                    assertNotSame(SpringExtension.BEAN, bean);
+                }
+            }
         }
     }
 
@@ -611,6 +666,261 @@ class RdgExtensionParameterOwnershipEngineTest {
         void theConstructorSharesTheConfigurationOfItsTest(GeneratorConfig config) {
             assertNotSame(SpringExtension.BEAN, fromConstructor);
             assertSame(config, fromConstructor);
+        }
+    }
+
+    /**
+     * Spring's extension in an instance field of a nested class, or declared on a nested class or one of its
+     * methods: JUnit constructs the instance around with the extensions of that instance's class, so none of them
+     * takes part in its constructor.
+     */
+    @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class SpringInsideANestedClassFixture {
+
+        private final GeneratorConfig fromConstructor;
+
+        @Autowired
+        SpringInsideANestedClassFixture(GeneratorConfig fromConstructor) {
+            this.fromConstructor = fromConstructor;
+        }
+
+        @Nested
+        class InAnInstanceField {
+
+            @RegisterExtension
+            final SpringExtension spring = new SpringExtension();
+
+            @Test
+            @RdgSeed(7L)
+            void theConstructorAroundIsTheExtensions(@Autowired GeneratorConfig autowired, GeneratorConfig config) {
+                assertSame(config, fromConstructor);
+                assertSame(SpringExtension.BEAN, autowired);
+            }
+        }
+
+        @Nested
+        @ExtendWith(SpringExtension.class)
+        class OnTheClass {
+
+            @Test
+            @RdgSeed(7L)
+            void theConstructorAroundIsTheExtensions(@Autowired GeneratorConfig autowired, GeneratorConfig config) {
+                assertSame(config, fromConstructor);
+                assertSame(SpringExtension.BEAN, autowired);
+            }
+        }
+
+        @Nested
+        class OnAMethod {
+
+            @Test
+            @ExtendWith(SpringExtension.class)
+            @RdgSeed(7L)
+            void theConstructorAroundIsTheExtensions(@Autowired GeneratorConfig autowired, GeneratorConfig config) {
+                assertSame(config, fromConstructor);
+                assertSame(SpringExtension.BEAN, autowired);
+            }
+        }
+    }
+
+    /** Under the per-class lifecycle the instance, with the extension of its field, exists before a static method. */
+    @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
+    @ExtendWith(RdgExtension.class)
+    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+    static class PerClassInstanceFieldFixture {
+
+        @RegisterExtension
+        final SpringExtension spring = new SpringExtension();
+
+        @BeforeAll
+        static void beforeAll(@Autowired GeneratorConfig bean, GeneratorConfig config) {
+            assertSame(SpringExtension.BEAN, bean);
+            assertNotSame(SpringExtension.BEAN, config);
+        }
+
+        @AfterAll
+        static void afterAll(@Autowired GeneratorConfig bean, GeneratorConfig config) {
+            assertSame(SpringExtension.BEAN, bean);
+            assertNotSame(SpringExtension.BEAN, config);
+        }
+
+        @Test
+        void aTestRuns() {}
+    }
+
+    @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
+    @ExtendWith(RdgExtension.class)
+    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+    static class PerClassInstanceFieldFactoryFixture {
+
+        @RegisterExtension
+        final SpringExtension spring = new SpringExtension();
+
+        static Stream<String> values(@Autowired GeneratorConfig bean, GeneratorConfig config) {
+            assertSame(SpringExtension.BEAN, bean);
+            assertNotSame(SpringExtension.BEAN, config);
+            return Stream.of("one");
+        }
+
+        @ParameterizedTest
+        @MethodSource("values")
+        void theFactoryRan(String value) {
+            assertEquals("one", value);
+        }
+    }
+
+    /** The per-class instance around a nested class exists before a static method of the nested class. */
+    @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
+    @ExtendWith(RdgExtension.class)
+    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+    static class PerClassAroundANestedClassFixture {
+
+        @RegisterExtension
+        final SpringExtension spring = new SpringExtension();
+
+        @Nested
+        class Inner {
+
+            private final GeneratorConfig bean;
+
+            @Autowired
+            Inner(GeneratorConfig bean) {
+                this.bean = bean;
+            }
+
+            @BeforeAll
+            static void beforeAll(@Autowired GeneratorConfig bean) {
+                assertSame(SpringExtension.BEAN, bean);
+            }
+
+            @Test
+            void theConstructorIsSprings() {
+                assertSame(SpringExtension.BEAN, bean);
+            }
+
+            /** The per-class instance holds its field in the extensions of its class, which every class inside has. */
+            @Nested
+            class Deeper {
+
+                @Test
+                void theConstructorOfTheInstanceInBetweenIsSprings() {
+                    assertSame(SpringExtension.BEAN, bean);
+                }
+            }
+        }
+    }
+
+    /** An application's extension that builds on Spring's and leaves every parameter to others. */
+    static class DecliningSpringExtension extends SpringExtension {
+
+        @Override
+        public boolean supportsParameter(ParameterContext parameterContext, ExtensionContext extensionContext) {
+            return false;
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
+    @ExtendWith({DecliningSpringExtension.class, RdgExtension.class})
+    static class DecliningDeclaredFixture {
+
+        @Test
+        @RdgSeed(7L)
+        void theParameterIsTheExtensions(@Autowired GeneratorConfig config) {
+            assertEquals(7L, config.getSeed().orElseThrow());
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class DecliningInFieldsFixture {
+
+        @RegisterExtension
+        static final SpringExtension DECLINING_FOR_ALL = new DecliningSpringExtension();
+
+        @RegisterExtension
+        final SpringExtension decliningForEach = new DecliningSpringExtension();
+
+        @Test
+        @RdgSeed(7L)
+        void theParameterIsTheExtensions(@Autowired GeneratorConfig config) {
+            assertEquals(7L, config.getSeed().orElseThrow());
+        }
+    }
+
+    /** Spring's extension in a static field of another declared type: JUnit registers the value of the field. */
+    @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class SupertypeFieldFixture {
+
+        @RegisterExtension
+        static final Extension SPRING = new SpringExtension();
+
+        @Test
+        @RdgSeed(7L)
+        void theValueOfTheFieldTakesPart(@Autowired GeneratorConfig autowired, GeneratorConfig config) {
+            assertSame(SpringExtension.BEAN, autowired);
+            assertEquals(7L, config.getSeed().orElseThrow());
+        }
+    }
+
+    /** A declared type of a field that cannot be created as JUnit creates an extension. */
+    abstract static class AbstractApplicationSpringExtension extends SpringExtension {}
+
+    static class ConfiguredSpringExtension extends SpringExtension {
+
+        ConfiguredSpringExtension(String ignored) {}
+    }
+
+    /**
+     * No instance is in reach while JUnit constructs a nested one, so the declared type of a field of the class
+     * around stands for its value, and Spring's own class for a declared type that cannot be created.
+     */
+    @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class AbstractDeclaredFieldFixture {
+
+        @RegisterExtension
+        final AbstractApplicationSpringExtension spring = new AbstractApplicationSpringExtension() {};
+
+        @Nested
+        class Inner {
+
+            private final GeneratorConfig bean;
+
+            @Autowired
+            Inner(GeneratorConfig bean) {
+                this.bean = bean;
+            }
+
+            @Test
+            void theConstructorIsSprings() {
+                assertSame(SpringExtension.BEAN, bean);
+            }
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class ConfiguredDeclaredFieldFixture {
+
+        @RegisterExtension
+        final ConfiguredSpringExtension spring = new ConfiguredSpringExtension("application");
+
+        @Nested
+        class Inner {
+
+            private final GeneratorConfig bean;
+
+            @Autowired
+            Inner(GeneratorConfig bean) {
+                this.bean = bean;
+            }
+
+            @Test
+            void theConstructorIsSprings() {
+                assertSame(SpringExtension.BEAN, bean);
+            }
         }
     }
 }

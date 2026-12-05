@@ -12,13 +12,20 @@ import io.github.frikit.rdg.generator.GeneratorConfig;
 import io.github.frikit.rdg.generator.RandomDataGenerator;
 import io.github.frikit.rdg.junit.RdgExtension;
 import io.github.frikit.rdg.junit.RdgSeed;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.Extension;
+import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -307,6 +314,277 @@ class RdgExtensionBesideSpringTest {
             assertBean(bean);
             assertBean(autowired);
             assertOwn(own);
+        }
+    }
+
+    /** The application of the classes below that register Spring's extension themselves. */
+    @Configuration(proxyBeanMethods = false)
+    static class SeededBeans {
+
+        @Bean
+        GeneratorConfig generatorConfig() {
+            return GeneratorConfig.builder().seed(BEAN_SEED).build();
+        }
+    }
+
+    /**
+     * Spring's extension in an instance field of a nested class is registered once the nested instance exists,
+     * so it has no part in the constructor of the class around it, which JUnit calls first.
+     */
+    @ExtendWith(RdgExtension.class)
+    @RdgSeed(EXTENSION_SEED)
+    static class SpringInANestedInstanceFieldTest {
+
+        private final GeneratorConfig own;
+
+        @Autowired
+        SpringInANestedInstanceFieldTest(GeneratorConfig own) {
+            this.own = own;
+        }
+
+        @Nested
+        @ContextConfiguration(classes = SeededBeans.class)
+        class Inner {
+
+            @RegisterExtension
+            final SpringExtension spring = new SpringExtension();
+
+            @Test
+            void theConstructorOfTheClassAroundKeepsTheExtensionsParameter(@Autowired GeneratorConfig autowired) {
+                assertOwn(own);
+                assertBean(autowired);
+            }
+        }
+    }
+
+    /**
+     * Spring's extension in an instance field of the class around a nested class is registered before JUnit
+     * constructs the nested instance, so it takes part in the nested constructor and methods.
+     */
+    @ContextConfiguration(classes = SeededBeans.class)
+    @ExtendWith(RdgExtension.class)
+    @RdgSeed(EXTENSION_SEED)
+    static class SpringInAnOuterInstanceFieldTest {
+
+        @RegisterExtension
+        final SpringExtension spring = new SpringExtension();
+
+        /** Under the default lifecycle no instance exists yet, so the field's extension is not registered. */
+        @BeforeAll
+        static void aStaticMethodKeepsTheExtensionsParameter(@Autowired GeneratorConfig own) {
+            assertOwn(own);
+        }
+
+        @Nested
+        class Inner {
+
+            private final GeneratorConfig bean;
+
+            @Autowired
+            Inner(GeneratorConfig bean) {
+                this.bean = bean;
+            }
+
+            @Test
+            void theNestedConstructorAndMethodGetTheBean(@Autowired GeneratorConfig autowired, GeneratorConfig own) {
+                assertBean(bean);
+                assertBean(autowired);
+                assertOwn(own);
+            }
+
+            /**
+             * JUnit registers the field for the test that it creates the instances for: the constructor of the
+             * test's own class has it, the constructor of the instance in between, called with the extensions of
+             * its own class, does not.
+             */
+            @Nested
+            class Deeper {
+
+                private final GeneratorConfig deeperBean;
+
+                @Autowired
+                Deeper(GeneratorConfig deeperBean) {
+                    this.deeperBean = deeperBean;
+                }
+
+                @Test
+                void theInnermostConstructorGetsTheBeanAndTheOneInBetweenTheExtensionsConfiguration() {
+                    assertBean(deeperBean);
+                    assertOwn(bean);
+                }
+            }
+        }
+    }
+
+    /**
+     * Under the per-class lifecycle the instance exists, with the extension of its field, before JUnit calls a
+     * static {@code @BeforeAll} or {@code @AfterAll} method.
+     */
+    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+    @ContextConfiguration(classes = SeededBeans.class)
+    @ExtendWith(RdgExtension.class)
+    @RdgSeed(EXTENSION_SEED)
+    static class SpringInAnInstanceFieldPerClassTest {
+
+        @RegisterExtension
+        final SpringExtension spring = new SpringExtension();
+
+        @BeforeAll
+        static void aStaticBeforeAllMethodGetsTheBeanAndTheExtensionsConfiguration(
+                @Autowired GeneratorConfig bean, GeneratorConfig own) {
+            assertBean(bean);
+            assertOwn(own);
+        }
+
+        @AfterAll
+        static void aStaticAfterAllMethodGetsTheBeanAndTheExtensionsConfiguration(
+                @Autowired GeneratorConfig bean, GeneratorConfig own) {
+            assertBean(bean);
+            assertOwn(own);
+        }
+
+        @Test
+        void aTestRuns() {}
+    }
+
+    /** Under the per-class lifecycle the instance exists before JUnit calls a static factory of arguments. */
+    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+    @ContextConfiguration(classes = SeededBeans.class)
+    @ExtendWith(RdgExtension.class)
+    @RdgSeed(EXTENSION_SEED)
+    static class SpringInAnInstanceFieldPerClassFactoryTest {
+
+        @RegisterExtension
+        final SpringExtension spring = new SpringExtension();
+
+        static Stream<String> values(@Autowired GeneratorConfig bean, GeneratorConfig own) {
+            assertBean(bean);
+            assertOwn(own);
+            return Stream.of("one");
+        }
+
+        @ParameterizedTest
+        @MethodSource("values")
+        void aStaticFactoryGetsTheBeanAndTheExtensionsConfiguration(String value) {
+            assertEquals("one", value);
+        }
+    }
+
+    /**
+     * The per-class instance around a nested class exists, with the extension of its field, before JUnit calls a
+     * static {@code @BeforeAll} method of the nested class.
+     */
+    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+    @ContextConfiguration(classes = SeededBeans.class)
+    @ExtendWith(RdgExtension.class)
+    @RdgSeed(EXTENSION_SEED)
+    static class SpringInAnInstanceFieldAroundANestedClassTest {
+
+        @RegisterExtension
+        final SpringExtension spring = new SpringExtension();
+
+        @Nested
+        class Inner {
+
+            @BeforeAll
+            static void aStaticMethodOfTheNestedClassGetsTheBean(@Autowired GeneratorConfig bean) {
+                assertBean(bean);
+            }
+
+            @Test
+            void aTestRuns() {}
+        }
+    }
+
+    /** Spring's extension in a static field of another declared type: JUnit registers the value of the field. */
+    @ContextConfiguration(classes = SeededBeans.class)
+    @ExtendWith(RdgExtension.class)
+    @RdgSeed(EXTENSION_SEED)
+    static class SpringInAFieldOfASupertypeTest {
+
+        @RegisterExtension
+        static final Extension SPRING = new SpringExtension();
+
+        @Test
+        void theValueOfTheFieldTakesPart(@Autowired GeneratorConfig bean, GeneratorConfig own) {
+            assertBean(bean);
+            assertOwn(own);
+        }
+    }
+
+    /** An extension of an application that builds on Spring's and leaves every parameter to others. */
+    static class DecliningSpringExtension extends SpringExtension {
+
+        @Override
+        public boolean supportsParameter(ParameterContext parameterContext, ExtensionContext extensionContext) {
+            return false;
+        }
+    }
+
+    @ContextConfiguration(classes = SeededBeans.class)
+    @ExtendWith({DecliningSpringExtension.class, RdgExtension.class})
+    @RdgSeed(EXTENSION_SEED)
+    static class DecliningSpringExtensionTest {
+
+        @Test
+        void aParameterThatTheRegisteredSubclassDeclinesIsTheExtensions(@Autowired GeneratorConfig own) {
+            assertOwn(own);
+        }
+    }
+
+    @ContextConfiguration(classes = SeededBeans.class)
+    @ExtendWith(RdgExtension.class)
+    @RdgSeed(EXTENSION_SEED)
+    static class DecliningSpringExtensionInFieldsTest {
+
+        @RegisterExtension
+        static final SpringExtension DECLINING_FOR_ALL = new DecliningSpringExtension();
+
+        @RegisterExtension
+        final SpringExtension decliningForEach = new DecliningSpringExtension();
+
+        @Test
+        void aParameterThatTheRegisteredInstancesDeclineIsTheExtensions(@Autowired GeneratorConfig own) {
+            assertOwn(own);
+        }
+    }
+
+    /**
+     * Spring's extension on a nested class, or on one of its methods, takes no part in the constructor of the
+     * class around it, which JUnit calls with the extensions of that class only.
+     */
+    @ExtendWith(RdgExtension.class)
+    @RdgSeed(EXTENSION_SEED)
+    static class SpringOnANestedClassTest {
+
+        private final GeneratorConfig fromConstructor;
+
+        @Autowired
+        SpringOnANestedClassTest(GeneratorConfig fromConstructor) {
+            this.fromConstructor = fromConstructor;
+        }
+
+        @Nested
+        @SpringJUnitConfig(SeededBeans.class)
+        class Inner {
+
+            @Test
+            void theConstructorAroundKeepsTheExtensionsParameter(@Autowired GeneratorConfig bean) {
+                assertOwn(fromConstructor);
+                assertBean(bean);
+            }
+        }
+
+        @Nested
+        @ContextConfiguration(classes = SeededBeans.class)
+        class OnAMethod {
+
+            @Test
+            @ExtendWith(SpringExtension.class)
+            void theConstructorAroundKeepsTheExtensionsParameter(@Autowired GeneratorConfig bean) {
+                assertOwn(fromConstructor);
+                assertBean(bean);
+            }
         }
     }
 

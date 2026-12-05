@@ -69,7 +69,9 @@ Inside the extension:
   seed is its `@TestFactory` method's. An exception that a callback sees is not yet a failure, because a handler
   that JUnit calls later can consume it or turn it into an abort. Except for a dynamic test, the callbacks
   therefore keep their report in the store of the class or of the `@TestFactory` method (`ObservedFailures`), and
-  it is made when JUnit closes that context and the context still holds a failure. Nothing shows an extension how
+  it is made when JUnit closes that context and the context still holds a failure. The report is that of the
+  exception which the failure is or holds as a cause or a suppressed exception; a failure that holds none of the
+  exceptions seen is reported for the class without naming a method. Nothing shows an extension how
   a `@MethodSource` factory ended, so it is not reported. `RdgExtensionContainerFailureEngineTest` covers each of
   them, and the class Javadoc lists the failures that no callback shows.
 

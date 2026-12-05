@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.LifecycleMethodExecutionExceptionHandler;
@@ -302,6 +303,36 @@ class RdgExtensionContainerFailureEngineTest {
     }
 
     @Test
+    void aClassFailureThatNoObservedMethodExplainsIsReportedForTheClassWithoutNamingAMethod() {
+        // In the first fixture a handler recovers from the @BeforeAll method and another extension's callback
+        // then fails the class; in the second a handler throws an exception of its own for the method's. The
+        // class failed and took generated data, and nothing ties its failure to the method that threw.
+        for (Class<?> fixture :
+                List.of(RecoveredBeforeAllThenFailingCallbackFixture.class, ReplacedBeforeAllFixture.class)) {
+            EngineTestSupport.Captured first = runClassFailure(fixture);
+
+            String name = fixture.getSimpleName();
+            String seed = singleEntry(first.results(), RdgExtension.REPORT_ENTRY_KEY);
+            assertTrue(
+                    first.stderr()
+                            .contains("random-data-generator: '" + name + "' failed with class-scoped seed " + seed
+                                    + ". Annotate '" + name + "' with @RdgSeed(" + seed + "L) to reproduce this run."),
+                    first.stderr());
+            assertFalse(first.stderr().contains("method"), first.stderr());
+            assertClassReplayRepeatsTheValues(fixture, first.stderr());
+        }
+    }
+
+    @Test
+    void aClassFailureThatHoldsAnObservedExceptionAnywhereIsReportedForItsMethod() {
+        EngineTestSupport.Captured run = runClassFailure(SuppressedBeforeAllFixture.class);
+
+        singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(
+                run.stderr().contains("a @BeforeAll method of 'SuppressedBeforeAllFixture' failed with"), run.stderr());
+    }
+
+    @Test
     void anInvocationThatFailsInItsConstructorAfterItsFactoryRanReportsNothing() {
         EngineTestSupport.Captured run =
                 EngineTestSupport.runCapturingStderr(FactoryThenConstructorFailingFixture.class);
@@ -397,8 +428,13 @@ class RdgExtensionContainerFailureEngineTest {
     }
 
     private static EngineTestSupport.Captured runClassFailure(Class<?> fixture) {
+        return runClassFailure(fixture, Map.of());
+    }
+
+    private static EngineTestSupport.Captured runClassFailure(
+            Class<?> fixture, Map<String, String> configurationParameters) {
         VALUES.clear();
-        EngineTestSupport.Captured run = EngineTestSupport.runCapturingStderr(fixture);
+        EngineTestSupport.Captured run = EngineTestSupport.runCapturingStderr(fixture, configurationParameters);
         run.results().containerEvents().assertStatistics(stats -> stats.failed(1));
         run.results().testEvents().assertStatistics(stats -> stats.failed(0));
         return run;
@@ -800,6 +836,81 @@ class RdgExtensionContainerFailureEngineTest {
         static void tearDown() {
             throw new IllegalStateException("second intentional fixture failure");
         }
+    }
+
+    /** Fails the class after its tests, as the cleanup of another extension can. */
+    static class FailingAfterAll implements AfterAllCallback {
+
+        @Override
+        public void afterAll(ExtensionContext context) {
+            throw new IllegalStateException("unrelated cleanup failure");
+        }
+    }
+
+    /** Throws an exception of its own, which does not hold the one of the {@code @BeforeAll} method. */
+    static class Replacing implements LifecycleMethodExecutionExceptionHandler {
+
+        @Override
+        public void handleBeforeAllMethodExecutionException(ExtensionContext context, Throwable throwable) {
+            throw new IllegalStateException("replaced");
+        }
+    }
+
+    /** Throws an exception that holds the one of the {@code @BeforeAll} method under a suppressed exception. */
+    static class Suppressing implements LifecycleMethodExecutionExceptionHandler {
+
+        @Override
+        public void handleBeforeAllMethodExecutionException(ExtensionContext context, Throwable throwable) {
+            IllegalStateException translated = new IllegalStateException("translated");
+            // A cause that leads back to its exception must not keep the search for the method going.
+            IllegalStateException circular = new IllegalStateException("circular");
+            circular.initCause(new IllegalStateException("back", circular));
+            translated.addSuppressed(circular);
+            translated.addSuppressed(
+                    new IllegalStateException("wrapped", new IllegalStateException("wrapped again", throwable)));
+            throw translated;
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({ConsumingBeforeAll.class, FailingAfterAll.class, RdgExtension.class})
+    static class RecoveredBeforeAllThenFailingCallbackFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void passes() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({Replacing.class, RdgExtension.class})
+    static class ReplacedBeforeAllFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void never() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({Suppressing.class, RdgExtension.class})
+    static class SuppressedBeforeAllFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void never() {}
     }
 
     @Disabled("fixture for RdgExtensionContainerFailureEngineTest")

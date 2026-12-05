@@ -70,7 +70,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `@BeforeEach` and `@AfterEach` methods, and a failing dynamic test report the seed of the `@TestFactory` method.
   A dynamic test is named `'<factory method> [<position>]'`, or by its display name with
   `rdg.junit.redact-invocation-names=false`. Only a failure is reported: an exception that another
-  `LifecycleMethodExecutionExceptionHandler` consumes or turns into an abort prints nothing. `RdgExtension` now
+  `LifecycleMethodExecutionExceptionHandler` consumes or turns into an abort prints nothing. The report names the
+  method whose exception the class failed with; a class that fails with another exception after one of its
+  methods threw is reported as `'<class>' failed with class-scoped seed <seed>`, without a method. `RdgExtension` now
   also implements `LifecycleMethodExecutionExceptionHandler` and `InvocationInterceptor`. The Javadoc of
   `RdgExtension` lists the four failures that JUnit shows to no extension, among them a failing `@MethodSource`
   factory, which still reports nothing.

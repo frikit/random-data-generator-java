@@ -20,13 +20,16 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Random;
+import java.util.Set;
 import java.util.StringJoiner;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
@@ -193,7 +196,12 @@ import org.opentest4j.TestAbortedException;
  * <p>Only a failure is reported. An aborted method, such as one with a failed assumption, reports nothing,
  * and neither does an exception of a class-level method or of a {@code @BeforeEach} method that another
  * {@code LifecycleMethodExecutionExceptionHandler} consumes or turns into an abort: the extension reports
- * these when JUnit closes the class or the {@code @TestFactory} method, and only if that failed.
+ * these when JUnit closes the class or the {@code @TestFactory} method, and only if that failed. The report
+ * names the method whose exception the failure is or holds, as a cause or a suppressed exception. A class that
+ * fails with another exception after one of its methods threw, for example in the callback of another
+ * extension after a handler recovered from its {@code @BeforeAll} method, is reported as the class, as in
+ * {@code 'OrderServiceTest' failed with class-scoped seed 42}, because nothing ties the failure to that
+ * method. A class whose methods threw nothing that the extension saw reports nothing.
  *
  * <p>Four failures stay unreported, because nothing shows them to an extension: a {@code @MethodSource}
  * factory, whether it throws or its stream fails later, which JUnit does not tell apart from a factory that
@@ -346,16 +354,21 @@ public final class RdgExtension
     /** Store key of the {@link ObservedFailures} of one extension context. */
     private record FailureKey(String uniqueId) {}
 
-    /** An exception that the extension saw, with the report to make if it is what its context failed with. */
-    private record ObservedFailure(Throwable thrown, Runnable report) {}
+    /**
+     * An exception that the extension saw, with the report to make if its context failed with it, and the
+     * report of the context alone, which names nothing that threw.
+     */
+    private record ObservedFailure(Throwable thrown, Runnable report, Runnable contextReport) {}
 
     /**
      * The exceptions that the extension saw at class level or in a {@code @TestFactory} method, kept in the
      * store of their context until JUnit closes that context. An exception that the extension sees is not yet
      * a failure: a handler that JUnit calls after it can consume the exception, turn it into an abort or throw
-     * another one. The context holds what remained when it closes, and one report is made only for a failure
-     * that remained: the report of the exception that the context failed with or, when a handler replaced it,
-     * of the last one seen.
+     * another one, and the context can fail later with an exception of other code. The context holds what
+     * remained when it closes, and one report is made only for a failure that remained. It is the report of
+     * the exception that the failure is or holds, as a cause or as a suppressed exception at any depth. A
+     * failure that holds none of the exceptions seen cannot be put down to the code that threw them, so it is
+     * reported for the context, which took generated data and failed, and names no method.
      */
     private static final class ObservedFailures implements AutoCloseable {
 
@@ -370,12 +383,37 @@ public final class RdgExtension
         public void close() {
             context.getExecutionException()
                     .filter(outcome -> !(outcome instanceof TestAbortedException))
-                    .ifPresent(outcome -> seen.stream()
-                            .filter(failure -> failure.thrown() == outcome)
-                            .findFirst()
-                            .orElse(seen.get(seen.size() - 1))
-                            .report()
+                    .ifPresent(outcome -> seenIn(outcome)
+                            .map(ObservedFailure::report)
+                            .orElse(seen.get(0).contextReport())
                             .run());
+        }
+
+        /**
+         * Finds the first exception seen among the failure, its causes and its suppressed exceptions, the
+         * failure itself first: JUnit adds a later exception of a context to the first as suppressed.
+         */
+        private Optional<ObservedFailure> seenIn(Throwable outcome) {
+            Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            Deque<Throwable> pending = new ArrayDeque<>();
+            pending.add(outcome);
+            while (!pending.isEmpty()) {
+                Throwable current = pending.remove();
+                // An exception can be its own cause at some depth.
+                if (!visited.add(current)) {
+                    continue;
+                }
+                for (ObservedFailure failure : seen) {
+                    if (failure.thrown() == current) {
+                        return Optional.of(failure);
+                    }
+                }
+                if (current.getCause() != null) {
+                    pending.add(current.getCause());
+                }
+                pending.addAll(Arrays.asList(current.getSuppressed()));
+            }
+            return Optional.empty();
         }
     }
 
@@ -703,19 +741,21 @@ public final class RdgExtension
 
     private static void reportTestFactoryFailure(ExtensionContext context, Throwable thrown) {
         if (isTestFactory(context)) {
-            observe(context, thrown, () -> reportTestFailure(context, context, thrown));
+            // The report names the @TestFactory method, which is the context, whatever threw.
+            Runnable report = () -> reportTestFailure(context, context, thrown);
+            observe(context, thrown, report, report);
         }
     }
 
-    /** Keeps the report of an exception until JUnit closes its context: see {@link ObservedFailures}. */
-    private static void observe(ExtensionContext context, Throwable thrown, Runnable report) {
+    /** Keeps the reports of an exception until JUnit closes its context: see {@link ObservedFailures}. */
+    private static void observe(ExtensionContext context, Throwable thrown, Runnable report, Runnable contextReport) {
         context.getStore(NAMESPACE)
                 .computeIfAbsent(
                         new FailureKey(context.getUniqueId()),
                         key -> new ObservedFailures(context),
                         ObservedFailures.class)
                 .seen
-                .add(new ObservedFailure(thrown, report));
+                .add(new ObservedFailure(thrown, report, contextReport));
     }
 
     /**
@@ -765,10 +805,23 @@ public final class RdgExtension
         if (info == null || thrown instanceof TestAbortedException) {
             return;
         }
+        observe(
+                context,
+                thrown,
+                () -> reportClassFailure(context, scope, info, what + " of "),
+                () -> reportClassFailure(context, scope, info, ""));
+    }
+
+    /**
+     * Makes the report of a class that failed: {@code thrower} names what threw, as in
+     * {@code "a @BeforeAll method of "}, and is empty when the failure cannot be put down to one thing.
+     */
+    private static void reportClassFailure(
+            ExtensionContext context, ExtensionContext scope, SeedInfo info, String thrower) {
         String testClass = scope.getRequiredTestClass().getSimpleName();
         StringBuilder headline = new StringBuilder("random-data-generator: ")
-                .append(what)
-                .append(" of '")
+                .append(thrower)
+                .append('\'')
                 .append(testClass)
                 .append("' failed with ");
         if (info.pinned()) {
@@ -782,10 +835,7 @@ public final class RdgExtension
                     .append(info.seed())
                     .append("L) to reproduce this run.");
         }
-        observe(
-                context,
-                thrown,
-                () -> report(context, info, headline, classScopes(scope), scope, replayTestClassName(scope)));
+        report(context, info, headline, classScopes(scope), scope, replayTestClassName(scope));
     }
 
     /**

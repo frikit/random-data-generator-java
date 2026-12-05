@@ -18,8 +18,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -313,10 +312,10 @@ class RdgExtensionBesideSpringTest {
 
     /**
      * Spring's default for every test class of the JVM, set for the classes below only: each puts back the value
-     * that it found, and holds JUnit's lock on the system properties, so that no test that runs in parallel sees
-     * the value in between.
+     * that it found, and runs while no other test class does where tests run in parallel, because every Spring
+     * test of the JVM reads the property.
      */
-    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    @Isolated
     abstract static class AutowiringByDefault {
 
         private static Runnable restore = () -> {};
@@ -357,7 +356,7 @@ class RdgExtensionBesideSpringTest {
      * The classes that set Spring's default change a property of the whole JVM. This one sets a value of its own
      * around such a class and expects to find it again, as a build that sets the property for every test would.
      */
-    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    @Isolated
     static class RestoredAutowireModeTest {
 
         private static final String FOUND = "annotated";

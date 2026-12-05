@@ -32,8 +32,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.AfterAllCallback;
+import org.junit.jupiter.api.extension.DynamicTestInvocationContext;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.InvocationInterceptor;
 import org.junit.jupiter.api.extension.LifecycleMethodExecutionExceptionHandler;
 import org.junit.jupiter.params.Parameter;
 import org.junit.jupiter.params.ParameterizedClass;
@@ -49,7 +51,9 @@ import org.junit.platform.testkit.engine.EngineExecutionResults;
  * constructor, a {@code @TestFactory} method with its lifecycle methods, and a dynamic test. Nothing is reported
  * for what did not fail in the end: an aborted method, an exception that another handler consumed, and code
  * that took no generated data. Nothing is reported either for a {@code @MethodSource} factory that started no
- * invocation, because JUnit shows no extension whether it failed, was aborted or gave no arguments.
+ * invocation, because JUnit shows no extension whether it failed, was aborted or gave no arguments. A dynamic
+ * test is the exception to "did not fail in the end": JUnit shows an extension only that it threw, so its report
+ * says that and no more.
  */
 class RdgExtensionContainerFailureEngineTest {
 
@@ -405,8 +409,9 @@ class RdgExtensionContainerFailureEngineTest {
                 .contains("seed=" + seed));
         assertTrue(
                 first.stderr()
-                        .contains("random-data-generator: dynamic test 'generated(RandomDataGenerator) [2]' failed with"
-                                + " seed " + seed + ". Annotate its @TestFactory method with @RdgSeed(" + seed
+                        .contains("random-data-generator: dynamic test 'generated(RandomDataGenerator) [2]' threw an"
+                                + " exception with seed " + seed + ". Annotate its @TestFactory method with @RdgSeed("
+                                + seed
                                 + "L) to reproduce this run."),
                 first.stderr());
         assertFalse(first.stderr().contains("rejects "), "the display name may hold generated data");
@@ -421,8 +426,8 @@ class RdgExtensionContainerFailureEngineTest {
 
         String seed = singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY);
         assertTrue(
-                Pattern.compile("random-data-generator: dynamic test 'rejects -?[0-9]+' failed with seed " + seed
-                                + "\\.")
+                Pattern.compile("random-data-generator: dynamic test 'rejects -?[0-9]+' threw an exception with seed "
+                                + seed + "\\.")
                         .matcher(run.stderr())
                         .find(),
                 run.stderr());
@@ -436,9 +441,25 @@ class RdgExtensionContainerFailureEngineTest {
         assertEquals("42", singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY));
         assertTrue(
                 run.stderr()
-                        .contains("random-data-generator: dynamic test 'generated(RandomDataGenerator) [2.2]' failed"
-                                + " with pinned seed 42." + System.lineSeparator()),
+                        .contains("random-data-generator: dynamic test 'generated(RandomDataGenerator) [2.2]' threw an"
+                                + " exception with pinned seed 42." + System.lineSeparator()),
                 run.stderr());
+    }
+
+    @Test
+    void aDynamicTestWhoseExceptionAnotherInterceptorConsumesIsNotCalledFailed() {
+        // JUnit shows an extension that a dynamic test threw, and never how it ended. The interceptor of
+        // another extension around this one consumes the exception here, so the test passes.
+        EngineTestSupport.Captured run = EngineTestSupport.runCapturingStderr(ConsumedDynamicFixture.class);
+
+        run.results().testEvents().assertStatistics(stats -> stats.succeeded(1).failed(0));
+        assertEquals("42", singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY));
+        assertTrue(
+                run.stderr()
+                        .contains("random-data-generator: dynamic test 'generated(RandomDataGenerator) [1]' threw an"
+                                + " exception with pinned seed 42." + System.lineSeparator()),
+                run.stderr());
+        assertFalse(run.stderr().contains("failed"), run.stderr());
     }
 
     @Test
@@ -1077,6 +1098,34 @@ class RdgExtensionContainerFailureEngineTest {
                             Stream.of(
                                     dynamicTest("accepts", () -> {}),
                                     dynamicTest("rejects", () -> fail("intentional fixture failure")))));
+        }
+    }
+
+    /** Consumes the exception of a dynamic test, as an extension that retries or expects a failure does. */
+    static class ConsumingDynamic implements InvocationInterceptor {
+
+        @Override
+        public void interceptDynamicTest(
+                Invocation<Void> invocation,
+                DynamicTestInvocationContext invocationContext,
+                ExtensionContext extensionContext) {
+            try {
+                invocation.proceed();
+            } catch (Throwable expected) {
+                // The fixture's dynamic test always throws.
+            }
+        }
+    }
+
+    /** The interceptor that is registered first is the outer one, so it sees the exception after the extension. */
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({ConsumingDynamic.class, RdgExtension.class})
+    static class ConsumedDynamicFixture {
+
+        @RdgSeed(42L)
+        @TestFactory
+        Stream<DynamicNode> generated(RandomDataGenerator fake) {
+            return Stream.of(dynamicTest("rejects", () -> fail("intentional fixture failure")));
         }
     }
 

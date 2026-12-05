@@ -187,13 +187,19 @@ import org.opentest4j.TestAbortedException;
  *       constructor report the class-scoped seed of their class. Their replay commands carry the class
  *       recipes alone, so the tests of the replay keep the seeds they would have had.</li>
  *   <li>A failing {@code @TestFactory} method, a failing constructor, {@code @BeforeEach} or
- *       {@code @AfterEach} method of one, and a failing dynamic test report the seed of the
+ *       {@code @AfterEach} method of one, and a dynamic test that throws report the seed of the
  *       {@code @TestFactory} method. A dynamic test is named by that method and its position, as in
  *       {@code 'generated(RandomDataGenerator) [2]'}, and inside dynamic containers by the position of each,
  *       as in {@code [2.1]}.</li>
  * </ul>
  *
- * <p>Only a failure is reported. An aborted method, such as one with a failed assumption, reports nothing,
+ * <p>Except for a dynamic test, only a failure is reported. JUnit shows an extension that a dynamic test threw
+ * and never how it ended, so the report of one says {@code threw an exception with seed} where the others say
+ * {@code failed with seed}, and it is printed also in the one case where the test then passes: the
+ * {@code InvocationInterceptor} of an extension that is registered before this one consumes the exception.
+ * A dynamic test that is aborted reports nothing.
+ *
+ * <p>An aborted method, such as one with a failed assumption, reports nothing,
  * and neither does an exception of a class-level method or of a {@code @BeforeEach} method that another
  * {@code LifecycleMethodExecutionExceptionHandler} consumes or turns into an abort: the extension reports
  * these when JUnit closes the class or the {@code @TestFactory} method, and only if that failed. The report
@@ -724,8 +730,11 @@ public final class RdgExtension
     }
 
     /**
-     * Reports a failing dynamic test with the configuration of its {@code @TestFactory} method. JUnit calls no
-     * handler for the exception of a dynamic test, and its context does not hold it, so the report is made here.
+     * Reports a dynamic test that throws, with the configuration of its {@code @TestFactory} method. JUnit
+     * shows an extension nothing else of a dynamic test: it calls neither {@link TestWatcher} nor an exception
+     * handler for one, and the context of a dynamic test never holds its exception. The report is therefore
+     * made here and says that the test threw. The test failed unless the interceptor of another extension
+     * around this one, which is one that was registered before it, consumes the exception.
      */
     @Override
     public void interceptDynamicTest(
@@ -780,11 +789,14 @@ public final class RdgExtension
         // locale, and the hint must stay a Java literal.
         StringBuilder headline = new StringBuilder("random-data-generator: ")
                 .append(dynamic ? "dynamic test '" : "test '")
-                .append(info.redactInvocationNames() ? redactedTestName(failed, test) : failed.getDisplayName());
+                .append(info.redactInvocationNames() ? redactedTestName(failed, test) : failed.getDisplayName())
+                // A test is reported once JUnit says that it failed. A dynamic test is reported when it throws,
+                // which is all that JUnit shows of it, so its report does not say how the test ended.
+                .append(dynamic ? "' threw an exception with " : "' failed with ");
         if (info.pinned()) {
-            headline.append("' failed with pinned seed ").append(info.seed()).append('.');
+            headline.append("pinned seed ").append(info.seed()).append('.');
         } else {
-            headline.append("' failed with seed ")
+            headline.append("seed ")
                     .append(info.seed())
                     .append(
                             dynamic

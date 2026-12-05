@@ -67,8 +67,11 @@ Inside the extension:
   what it never sees, through the same `report` method: the exception handlers for `@BeforeAll` and `@AfterAll`
   methods, and the interceptors for a `PER_CLASS` constructor, a `@TestFactory` method and a dynamic test, whose
   seed is its `@TestFactory` method's. An exception that a callback sees is not yet a failure, because a handler
-  that JUnit calls later can consume it or turn it into an abort. Except for a dynamic test, the callbacks
-  therefore keep their report in the store of the class or of the `@TestFactory` method (`ObservedFailures`), and
+  that JUnit calls later can consume it or turn it into an abort. A dynamic test is the one case where nothing
+  shows the outcome later: no `TestWatcher` call, no handler, and a context that never holds the exception. Its
+  report is made when it throws and says `threw an exception`, not `failed`, because an outer interceptor can
+  still consume the exception. The other callbacks
+  keep their report in the store of the class or of the `@TestFactory` method (`ObservedFailures`), and
   it is made when JUnit closes that context and the context still holds a failure. The report is that of the
   exception which the failure is or holds as a cause or a suppressed exception; a failure that holds none of the
   exceptions seen is reported for the class without naming a method. Nothing shows an extension how

@@ -67,9 +67,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   printed nothing and published no report entry: a failing `@BeforeAll` or `@AfterAll` method and a failing
   `PER_CLASS` constructor report the class-scoped seed, with replay commands that set only
   `RDG_JUNIT_CLASS_RECIPE` or `rdg.junit.class-recipe`; a failing `@TestFactory` method, its constructor and its
-  `@BeforeEach` and `@AfterEach` methods, and a failing dynamic test report the seed of the `@TestFactory` method.
-  A dynamic test is named `'<factory method> [<position>]'`, or by its display name with
-  `rdg.junit.redact-invocation-names=false`. Only a failure is reported: an exception that another
+  `@BeforeEach` and `@AfterEach` methods, and a dynamic test that throws report the seed of the `@TestFactory`
+  method. A dynamic test is named `'<factory method> [<position>]'`, or by its display name with
+  `rdg.junit.redact-invocation-names=false`. JUnit shows an extension that a dynamic test threw and not how it
+  ended, so its report says `threw an exception with seed` and is also printed when the interceptor of an
+  extension registered before `RdgExtension` consumes the exception. Everywhere else only a failure is reported:
+  an exception that another
   `LifecycleMethodExecutionExceptionHandler` consumes or turns into an abort prints nothing. The report names the
   method whose exception the class failed with; a class that fails with another exception after one of its
   methods threw is reported as `'<class>' failed with class-scoped seed <seed>`, without a method. `RdgExtension` now

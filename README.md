@@ -108,8 +108,8 @@ class CheckoutTest {
 The extension also injects a seeded `GeneratorConfig`. In a test that runs with Spring's
 `SpringExtension` it leaves to Spring a parameter that Spring resolves, such as an `@Autowired GeneratorConfig`, and
 everywhere it leaves to JUnit an argument of a parameterized test. A failing `@BeforeAll` or `@AfterAll` method, `PER_CLASS`
-constructor, `@TestFactory` method or dynamic test reports its seed in the same way as a
-failing test. The `rdg.junit.recipe` and `rdg.junit.class-recipe` system
+constructor or `@TestFactory` method reports its seed in the same way as a
+failing test, and so does a dynamic test that throws. The `rdg.junit.recipe` and `rdg.junit.class-recipe` system
 properties or JUnit configuration parameters, or the `RDG_JUNIT_RECIPE` and `RDG_JUNIT_CLASS_RECIPE` environment
 variables, replay a failed run. The printed replay commands are written for `sh`, `bash` and `zsh`.
 

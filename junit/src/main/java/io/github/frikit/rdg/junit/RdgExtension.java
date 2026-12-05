@@ -11,6 +11,7 @@ import io.github.frikit.rdg.generator.RandomDataGenerator;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -84,8 +85,9 @@ import org.opentest4j.TestAbortedException;
  *       inherits extensions from;</li>
  *   <li>{@code @ExtendWith} on the test method;</li>
  *   <li>a {@code @RegisterExtension} field of that type: a static field for the whole test, an instance field
- *       for its methods and for the constructor of a {@code @Nested} class inside its class, because JUnit
- *       registers it after the constructor of its own class.</li>
+ *       for the methods of an instance and for the constructor of a {@code @Nested} class inside its class,
+ *       because JUnit registers it once its instance exists: not for the constructor of its own class and not
+ *       for a static method, such as a {@code @BeforeAll} method under the default lifecycle.</li>
  * </ul>
  *
  * <p>Some cases are out of the extension's sight and fail as a parameter of two resolvers when Spring
@@ -545,9 +547,7 @@ public final class RdgExtension
      * the extensions of a test, so a registration that leaves no such trace is not seen.
      */
     private static Optional<Class<?>> springExtension(ParameterContext parameterContext, ExtensionContext context) {
-        @Nullable Class<?> constructed = parameterContext.getDeclaringExecutable() instanceof Constructor<?> constructor
-                ? constructor.getDeclaringClass()
-                : null;
+        Executable executable = parameterContext.getDeclaringExecutable();
         List<Class<?>> registered = new ArrayList<>();
         for (Optional<ExtensionContext> current = Optional.of(context);
                 current.isPresent();
@@ -557,11 +557,7 @@ public final class RdgExtension
             current.get().getTestClass().ifPresent(testClass -> {
                 registered.addAll(extendedWith(testClass));
                 for (Field field : AnnotationSupport.findAnnotatedFields(testClass, RegisterExtension.class)) {
-                    // JUnit registers the extension of an instance field once its instance exists: after the
-                    // constructor of the class that has the field, and before that of a @Nested class in it.
-                    if (Modifier.isStatic(field.getModifiers())
-                            || constructed == null
-                            || !field.getDeclaringClass().isAssignableFrom(constructed)) {
+                    if (Modifier.isStatic(field.getModifiers()) || instanceExistsFor(field, executable)) {
                         registered.add(field.getType());
                     }
                 }
@@ -571,6 +567,20 @@ public final class RdgExtension
                 .map(RdgExtension::springExtensionType)
                 .flatMap(Optional::stream)
                 .findFirst();
+    }
+
+    /**
+     * Whether the instance that holds an instance field exists when JUnit calls this constructor or method.
+     * JUnit registers the extension of such a field once its instance exists. That is so for a method of an
+     * instance and for the constructor of a {@code @Nested} class inside the class that has the field. It is
+     * not so for the constructor of that class itself or of a subclass, and not for a static method, such as
+     * a {@code @BeforeAll} method under the default lifecycle.
+     */
+    private static boolean instanceExistsFor(Field field, Executable executable) {
+        if (executable instanceof Constructor<?> constructor) {
+            return !field.getDeclaringClass().isAssignableFrom(constructor.getDeclaringClass());
+        }
+        return !Modifier.isStatic(executable.getModifiers());
     }
 
     private static List<Class<?>> extendedWith(AnnotatedElement element) {

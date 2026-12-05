@@ -20,6 +20,7 @@ import java.lang.annotation.Target;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -321,6 +322,12 @@ class RdgExtensionParameterOwnershipEngineTest {
         @Autowired
         InstanceFieldSpringFixture(GeneratorConfig fromConstructor) {
             this.fromConstructor = fromConstructor;
+        }
+
+        /** No instance exists yet, so Spring's extension is not registered and the parameter is the extension's. */
+        @BeforeAll
+        static void beforeAnyInstance(@Autowired GeneratorConfig classScoped) {
+            assertNotSame(SpringExtension.BEAN, classScoped);
         }
 
         @Test

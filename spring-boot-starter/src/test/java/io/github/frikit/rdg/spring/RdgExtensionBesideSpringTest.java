@@ -496,6 +496,42 @@ class RdgExtensionBesideSpringTest {
         }
     }
 
+    /**
+     * A per-class nested class inside a class of the default lifecycle: JUnit creates the instance around, with
+     * the extension of its field, for the nested class, before its constructor and its static methods.
+     */
+    @ContextConfiguration(classes = SeededBeans.class)
+    @ExtendWith(RdgExtension.class)
+    @RdgSeed(EXTENSION_SEED)
+    static class PerClassNestedInsideADefaultClassTest {
+
+        @RegisterExtension
+        final SpringExtension spring = new SpringExtension();
+
+        @Nested
+        @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+        class Inner {
+
+            private final GeneratorConfig bean;
+
+            @Autowired
+            Inner(GeneratorConfig bean) {
+                this.bean = bean;
+            }
+
+            @BeforeAll
+            static void aStaticMethodOfTheNestedClassGetsTheBean(@Autowired GeneratorConfig bean) {
+                assertBean(bean);
+            }
+
+            @Test
+            void theNestedConstructorGetsTheBean(GeneratorConfig own) {
+                assertBean(bean);
+                assertOwn(own);
+            }
+        }
+    }
+
     /** Spring's extension in a static field of another declared type: JUnit registers the value of the field. */
     @ContextConfiguration(classes = SeededBeans.class)
     @ExtendWith(RdgExtension.class)

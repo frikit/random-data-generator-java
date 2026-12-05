@@ -109,6 +109,7 @@ class RdgExtensionParameterOwnershipEngineTest {
         assertAllPass(PerClassInstanceFieldFixture.class, 1);
         assertAllPass(PerClassInstanceFieldFactoryFixture.class, 1);
         assertAllPass(PerClassAroundANestedClassFixture.class, 2);
+        assertAllPass(PerClassNestedInsideADefaultClassFixture.class, 2);
     }
 
     @Test
@@ -806,6 +807,57 @@ class RdgExtensionParameterOwnershipEngineTest {
                 @Test
                 void theConstructorOfTheInstanceInBetweenIsSprings() {
                     assertSame(SpringExtension.BEAN, bean);
+                }
+            }
+        }
+    }
+
+    /**
+     * A per-class nested class inside a class of the default lifecycle: JUnit creates the instance around when it
+     * creates the nested one, for the nested class, so the field around takes part in the nested constructor,
+     * its static methods and the classes inside it.
+     */
+    @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class PerClassNestedInsideADefaultClassFixture {
+
+        @RegisterExtension
+        final SpringExtension spring = new SpringExtension();
+
+        @Nested
+        @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+        class Inner {
+
+            private final GeneratorConfig bean;
+
+            @Autowired
+            Inner(GeneratorConfig bean) {
+                this.bean = bean;
+            }
+
+            @BeforeAll
+            static void beforeAll(@Autowired GeneratorConfig bean) {
+                assertSame(SpringExtension.BEAN, bean);
+            }
+
+            @Test
+            void theConstructorIsSprings() {
+                assertSame(SpringExtension.BEAN, bean);
+            }
+
+            @Nested
+            class Deeper {
+
+                private final GeneratorConfig deeperBean;
+
+                @Autowired
+                Deeper(GeneratorConfig deeperBean) {
+                    this.deeperBean = deeperBean;
+                }
+
+                @Test
+                void theConstructorInsideIsSprings() {
+                    assertSame(SpringExtension.BEAN, deeperBean);
                 }
             }
         }

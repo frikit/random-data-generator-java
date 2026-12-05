@@ -19,7 +19,6 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
@@ -40,18 +39,16 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
-import org.springframework.test.context.support.TestConstructorUtils;
 
 /**
  * Verifies that the extension resolves only the parameters that are its own: a parameter of one of its three
- * types that Spring injects, because it or its constructor carries one of Spring's injection annotations, is
- * left to Spring, one that takes an argument of a parameterized test or class is left to JUnit, and the plain
- * parameters beside them still come from the extension. JUnit fails a parameter
- * that two resolvers claim, so every fixture below fails before its body runs when the extension claims too
- * much. This module has no Spring dependency, so its test sources hold stand-ins of Spring's names: the
- * annotations, a {@link SpringExtension} that claims what Spring's claims, and the {@link TestConstructorUtils}
- * that the extension asks about a constructor. The fixtures named {@code WithoutSpringTest} run the extension
- * as it is on a class path without Spring Test. The starter's tests run it beside Spring's own extension.
+ * types that Spring's extension resolves in a test that runs with it is left to Spring, one that takes an
+ * argument of a parameterized test or class is left to JUnit, and every other parameter comes from the
+ * extension, also one that carries an annotation of Spring's in a test without Spring. JUnit fails a parameter
+ * that two resolvers claim and one that none claims, so every fixture below fails before its body runs when the
+ * extension claims too much or too little. This module has no Spring dependency, so its test sources hold
+ * stand-ins of Spring's names: the annotations and a {@link SpringExtension} that claims what Spring's claims.
+ * The starter's tests run the extension beside Spring's own.
  */
 class RdgExtensionParameterOwnershipEngineTest {
 
@@ -83,24 +80,33 @@ class RdgExtensionParameterOwnershipEngineTest {
     }
 
     @Test
-    void aConstructorThatAsksForInjectionIsLeftToSpringWhereverSpringsExtensionIsRegistered() {
+    void springsExtensionInAStaticFieldTakesPartInTheWholeTest() {
         assertAllPass(RegisteredSpringFixture.class, 1);
     }
 
     @Test
-    void springsDefaultAutowireModeLeavesAConstructorToSpringOnlyInATestThatDeclaresSpringsExtension() {
-        Map<String, String> autowireAll = Map.of(TestConstructorUtils.AUTOWIRE_MODE_PROPERTY, "all");
+    void springsExtensionInAnInstanceFieldTakesPartInTheMethodsOnly() {
+        assertAllPass(InstanceFieldSpringFixture.class, 1);
+    }
+
+    @Test
+    void springsExtensionOnATestMethodTakesPartInThatTestOnly() {
+        assertAllPass(MethodLevelSpringFixture.class, 2);
+    }
+
+    @Test
+    void springsDefaultAutowireModeLeavesAConstructorToSpringOnlyInATestThatRunsWithSpring() {
+        Map<String, String> autowireAll = Map.of(SpringExtension.AUTOWIRE_MODE_PROPERTY, "all");
 
         assertAllPass(DefaultModeSpringFixture.class, 1, autowireAll);
         assertAllPass(DefaultModePlainFixture.class, 1, autowireAll);
     }
 
     @Test
-    void withoutSpringTestTheAnnotationsAreReadByName() {
-        assertAllPass(AutowiredConstructorWithoutSpringTestFixture.class, 1);
-        assertAllPass(AutowireAllWithoutSpringTestFixture.class, 2);
-        assertAllPass(AutowireAnnotatedWithoutSpringTestFixture.class, 1);
-        assertAllPass(AutowiringOuter.StaticInsideWithoutSpringTestFixture.class, 1);
+    void aTestWithoutSpringKeepsTheParametersThatCarryAnAnnotationOfSprings() {
+        assertAllPass(PlainAnnotatedParametersFixture.class, 1);
+        assertAllPass(PlainAutowiredConstructorFixture.class, 1);
+        assertAllPass(PlainInjectConstructorFixture.class, 1);
     }
 
     @Test
@@ -159,9 +165,10 @@ class RdgExtensionParameterOwnershipEngineTest {
         }
     }
 
-    /** Spring's extension registered where the extension does not look for it. */
+    /** Spring's extension registered in a static field, which takes part in the whole test. */
     @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
     @ExtendWith(RdgExtension.class)
+    @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
     static class RegisteredSpringFixture {
 
         @RegisterExtension
@@ -169,7 +176,6 @@ class RdgExtensionParameterOwnershipEngineTest {
 
         private final GeneratorConfig bean;
 
-        @Autowired
         RegisteredSpringFixture(GeneratorConfig bean) {
             this.bean = bean;
         }
@@ -193,26 +199,6 @@ class RdgExtensionParameterOwnershipEngineTest {
             private final GeneratorConfig fromConstructor;
 
             StaticInsideFixture(GeneratorConfig fromConstructor) {
-                this.fromConstructor = fromConstructor;
-            }
-
-            @Test
-            @RdgSeed(7L)
-            void theConstructorSharesTheConfigurationOfItsTest(GeneratorConfig config) {
-                assertSame(config, fromConstructor);
-            }
-        }
-
-        @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
-        @ExtendWith(SpringExtension.class)
-        static class StaticInsideWithoutSpringTestFixture {
-
-            @RegisterExtension
-            static final RdgExtension EXTENSION = withoutSpringTest();
-
-            private final GeneratorConfig fromConstructor;
-
-            StaticInsideWithoutSpringTestFixture(GeneratorConfig fromConstructor) {
                 this.fromConstructor = fromConstructor;
             }
 
@@ -259,83 +245,36 @@ class RdgExtensionParameterOwnershipEngineTest {
         }
     }
 
-    /** The extension as it is on a class path without Spring Test, where it finds none of Spring's classes. */
-    private static RdgExtension withoutSpringTest() {
-        return new RdgExtension(System::getenv, name -> Optional.empty());
-    }
-
+    /** A test without Spring: nobody but the extension resolves a parameter, whatever annotations it carries. */
     @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
-    @ExtendWith(SpringExtension.class)
-    static class AutowiredConstructorWithoutSpringTestFixture {
-
-        @RegisterExtension
-        static final RdgExtension EXTENSION = withoutSpringTest();
-
-        private final GeneratorConfig bean;
-
-        @Autowired
-        AutowiredConstructorWithoutSpringTestFixture(GeneratorConfig bean) {
-            this.bean = bean;
-        }
+    @ExtendWith(RdgExtension.class)
+    static class PlainAnnotatedParametersFixture {
 
         @Test
         @RdgSeed(7L)
-        void theConstructorGetsTheBeanAndTheTestItsOwnConfiguration(GeneratorConfig config) {
-            assertSame(SpringExtension.BEAN, bean);
+        void theExtensionGivesEveryParameter(
+                @Autowired GeneratorConfig autowired,
+                @Qualifier("replay") GeneratorConfig qualified,
+                @Value("#{replayConfig}") GeneratorConfig value,
+                @ReplayConfig GeneratorConfig composed,
+                GeneratorConfig config) {
+            assertSame(config, autowired);
+            assertSame(config, qualified);
+            assertSame(config, value);
+            assertSame(config, composed);
             assertEquals(7L, config.getSeed().orElseThrow());
         }
     }
 
     @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
-    @ExtendWith(SpringExtension.class)
+    @ExtendWith(RdgExtension.class)
     @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
-    static class AutowireAllWithoutSpringTestFixture {
-
-        @RegisterExtension
-        static final RdgExtension EXTENSION = withoutSpringTest();
-
-        private final GeneratorConfig bean;
-
-        AutowireAllWithoutSpringTestFixture(GeneratorConfig bean) {
-            this.bean = bean;
-        }
-
-        @Test
-        @RdgSeed(7L)
-        void theConstructorGetsTheBeanAndTheTestItsOwnConfiguration(GeneratorConfig config) {
-            assertSame(SpringExtension.BEAN, bean);
-            assertEquals(7L, config.getSeed().orElseThrow());
-        }
-
-        @Nested
-        class Inner {
-
-            private final GeneratorConfig innerBean;
-
-            Inner(GeneratorConfig innerBean) {
-                this.innerBean = innerBean;
-            }
-
-            @Test
-            @RdgSeed(7L)
-            void aNestedClassFollowsItsEnclosingClass(GeneratorConfig config) {
-                assertSame(SpringExtension.BEAN, innerBean);
-                assertEquals(7L, config.getSeed().orElseThrow());
-            }
-        }
-    }
-
-    @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
-    @ExtendWith(SpringExtension.class)
-    @TestConstructor(autowireMode = TestConstructor.AutowireMode.ANNOTATED)
-    static class AutowireAnnotatedWithoutSpringTestFixture {
-
-        @RegisterExtension
-        static final RdgExtension EXTENSION = withoutSpringTest();
+    static class PlainAutowiredConstructorFixture {
 
         private final GeneratorConfig fromConstructor;
 
-        AutowireAnnotatedWithoutSpringTestFixture(GeneratorConfig fromConstructor) {
+        @Autowired
+        PlainAutowiredConstructorFixture(GeneratorConfig fromConstructor) {
             this.fromConstructor = fromConstructor;
         }
 
@@ -343,6 +282,85 @@ class RdgExtensionParameterOwnershipEngineTest {
         @RdgSeed(7L)
         void theConstructorSharesTheConfigurationOfItsTest(GeneratorConfig config) {
             assertSame(config, fromConstructor);
+            assertEquals(7L, config.getSeed().orElseThrow());
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class PlainInjectConstructorFixture {
+
+        private final GeneratorConfig fromConstructor;
+
+        @Inject
+        PlainInjectConstructorFixture(GeneratorConfig fromConstructor) {
+            this.fromConstructor = fromConstructor;
+        }
+
+        @Test
+        @RdgSeed(7L)
+        void theConstructorSharesTheConfigurationOfItsTest(GeneratorConfig config) {
+            assertSame(config, fromConstructor);
+            assertEquals(7L, config.getSeed().orElseThrow());
+        }
+    }
+
+    /**
+     * Spring's extension in an instance field: JUnit registers it once the instance exists, so it takes part in
+     * the methods of the test and not in its constructor.
+     */
+    @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class InstanceFieldSpringFixture {
+
+        @RegisterExtension
+        final SpringExtension spring = new SpringExtension();
+
+        private final GeneratorConfig fromConstructor;
+
+        @Autowired
+        InstanceFieldSpringFixture(GeneratorConfig fromConstructor) {
+            this.fromConstructor = fromConstructor;
+        }
+
+        @Test
+        @RdgSeed(7L)
+        void theConstructorIsTheExtensionsAndTheAnnotatedParameterIsSprings(
+                @Autowired GeneratorConfig autowired, GeneratorConfig config) {
+            assertSame(config, fromConstructor);
+            assertSame(SpringExtension.BEAN, autowired);
+            assertEquals(7L, config.getSeed().orElseThrow());
+        }
+    }
+
+    /** Spring's extension on one test method: it takes part in that test, its constructor included. */
+    @Disabled("fixture for RdgExtensionParameterOwnershipEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class MethodLevelSpringFixture {
+
+        private final GeneratorConfig fromConstructor;
+
+        @Autowired
+        MethodLevelSpringFixture(GeneratorConfig fromConstructor) {
+            this.fromConstructor = fromConstructor;
+        }
+
+        @Test
+        @ExtendWith(SpringExtension.class)
+        @RdgSeed(7L)
+        void withSpringTheConstructorAndTheAnnotatedParameterAreSprings(
+                @Autowired GeneratorConfig autowired, GeneratorConfig config) {
+            assertSame(SpringExtension.BEAN, fromConstructor);
+            assertSame(SpringExtension.BEAN, autowired);
+            assertEquals(7L, config.getSeed().orElseThrow());
+        }
+
+        @Test
+        @RdgSeed(7L)
+        void withoutSpringBothAreTheExtensions(@Autowired GeneratorConfig autowired, GeneratorConfig config) {
+            assertSame(config, fromConstructor);
+            assertSame(config, autowired);
+            assertEquals(7L, config.getSeed().orElseThrow());
         }
     }
 

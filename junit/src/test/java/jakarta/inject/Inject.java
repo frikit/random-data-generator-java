@@ -12,8 +12,8 @@ import java.lang.annotation.Target;
 
 /**
  * Test stand-in with the name of the Jakarta annotation, which Spring accepts on a test class constructor
- * as it does its own {@code @Autowired}. {@code RdgExtension} recognises it by name, because this module has
- * no dependency that brings it.
+ * as it does its own {@code @Autowired}. The stand-in for Spring's extension in this module's tests reads it;
+ * this module has no dependency that brings the annotation.
  */
 @Target(ElementType.CONSTRUCTOR)
 @Retention(RetentionPolicy.RUNTIME)

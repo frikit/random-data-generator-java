@@ -39,11 +39,14 @@ Until core is on Maven Central, the core jar comes from Maven local: `scripts/in
 - **`RdgExtension`** implements `BeforeEachCallback`, `ParameterResolver`, `TestWatcher`,
   `LifecycleMethodExecutionExceptionHandler` and `InvocationInterceptor`. It resolves parameters of type
   `RandomDataGenerator`, `GeneratorConfig` and `GeneratorConfig.Builder`, all seeded with the test's seed.
-  `supportsParameter` declines a parameter of those types that Spring injects or that takes an argument of a
-  parameterized test or class, because JUnit fails a parameter that two resolvers support. It finds Spring's
-  annotations and JUnit's `ParameterInfo` by name, and calls Spring Test's rule for the constructors that Spring
-  autowires (`TestConstructorUtils.isAutowirableConstructor`) by name when that class is on the class path, so the
-  module depends on neither.
+  `supportsParameter` declines a parameter of those types that Spring resolves or that takes an argument of a
+  parameterized test or class, because JUnit fails a parameter that two resolvers support. JUnit gives an
+  extension no list of the extensions of a test, so `springExtension` reads from the test's declarations whether
+  Spring's `SpringExtension` takes part (`@ExtendWith` on the class chain or the test method, a
+  `@RegisterExtension` field), and `resolvedBySpring` then asks a new instance of that class through JUnit's
+  `ParameterResolver` interface. It finds that class and JUnit's `ParameterInfo` by name, so the module depends on
+  neither. A parameter is given up only when both hold: giving one up in a test without Spring leaves it without
+  a resolver.
 - **`@RdgSeed`** pins a numeric or a text seed on a method or a class, and is meta-annotated with
   `@ExtendWith(RdgExtension.class)`, so it registers the extension on its own.
 

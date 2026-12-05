@@ -86,15 +86,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the schemas inside the lists and the arrays of a provider's metadata too, such as the alternatives of an `anyOf`.
   The output of a mapper with the default inclusion is unchanged.
 - `RdgExtension` resolves only the parameters that are its own. A `RandomDataGenerator`, `GeneratorConfig` or
-  `GeneratorConfig.Builder` parameter that Spring injects (`@Autowired`, `@Qualifier` or `@Value` on the parameter,
-  or a test class constructor that Spring autowires) or that takes an argument of a `@ParameterizedTest` or of a
-  `@ParameterizedClass` constructor is left to Spring or to JUnit. Before, such a test failed with "Discovered
-  multiple competing ParameterResolvers". For a constructor the extension asks Spring Test's own rule, so it
-  follows `@Autowired` or `@Inject` on the constructor and, in a test class that declares the `SpringExtension`,
-  for example through `@SpringBootTest`, also `@TestConstructor(autowireMode = ALL)` wherever Spring looks for it
-  and `spring.test.constructor.autowire.mode=all`. The parameters beside them still come from the
-  extension, so a test can take the application's `@Autowired GeneratorConfig` and its own seeded
-  `RandomDataGenerator`.
+  `GeneratorConfig.Builder` parameter that Spring's `SpringExtension` resolves, or that takes an argument of a
+  `@ParameterizedTest` or of a `@ParameterizedClass` constructor, is left to Spring or to JUnit. Before, such a
+  test failed with "Discovered multiple competing ParameterResolvers". In a test that declares the
+  `SpringExtension` (with `@ExtendWith` on the class or the test method, for example through `@SpringBootTest`,
+  or in a `@RegisterExtension` field) the extension asks that extension's own `supportsParameter`, so it follows
+  Spring for `@Autowired`, `@Qualifier`, `@Value` and bean overrides such as `@MockitoBean` on a parameter and
+  for every constructor that Spring autowires. In a test without the `SpringExtension` it resolves every
+  parameter of its types as before, whatever annotations the parameter carries. The parameters beside Spring's
+  still come from the extension, so a test can take the application's `@Autowired GeneratorConfig` and its own
+  seeded `RandomDataGenerator`.
 - A printed replay command replays the failing run where it is pasted, also when the environment of that run has
   `RDG_JUNIT_SEED`: the Gradle and the Maven command then start with `env -u RDG_JUNIT_SEED`. Before, the recipe
   that the command set beside that seed was a configuration error. A run that took its seed from the

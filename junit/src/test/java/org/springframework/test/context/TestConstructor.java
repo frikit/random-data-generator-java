@@ -13,8 +13,8 @@ import java.lang.annotation.Target;
 
 /**
  * Test stand-in with the name and the {@code autowireMode} attribute of Spring's annotation.
- * {@code RdgExtension} recognises Spring's injection annotations by name, because this module has no Spring
- * dependency, so its tests need annotations of those names.
+ * The stand-in for Spring's extension in this module's tests reads it, because this module has no Spring
+ * dependency.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

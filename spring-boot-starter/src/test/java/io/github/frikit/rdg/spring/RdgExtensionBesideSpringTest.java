@@ -6,6 +6,7 @@
 package io.github.frikit.rdg.spring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.frikit.rdg.generator.GeneratorConfig;
 import io.github.frikit.rdg.generator.RandomDataGenerator;
@@ -16,21 +17,29 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.SpringBootConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.NestedTestConfiguration;
 import org.springframework.test.context.NestedTestConfiguration.EnclosingConfiguration;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.TestConstructor.AutowireMode;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 /**
- * Runs {@code RdgExtension} beside the {@code SpringExtension} of {@link RdgTest} and verifies which of the two
- * gives a {@code GeneratorConfig} parameter. Spring gives the application's bean, whose seed is {@code rdg.seed},
- * where Spring's own rule injects the parameter; the extension gives its configuration, whose seed is the
- * {@code @RdgSeed} of the class, everywhere else. A parameter that both or neither took would fail the test in
- * JUnit before its body runs.
+ * Runs {@code RdgExtension} beside Spring's own {@code SpringExtension}, mostly that of {@link RdgTest}, and
+ * verifies which of the two gives a {@code GeneratorConfig} parameter. Spring gives the application's bean, whose
+ * seed is {@code rdg.seed}, where Spring's own rule injects the parameter; the extension gives its configuration,
+ * whose seed is the {@code @RdgSeed} of the class, everywhere else, and in a test without Spring's extension
+ * always. A parameter that both or neither took would fail the test in JUnit before its body runs.
  */
 class RdgExtensionBesideSpringTest {
 
@@ -202,6 +211,93 @@ class RdgExtensionBesideSpringTest {
         @Test
         void aClassWhoseInterfaceAutowiresConstructorsGetsTheBean() {
             assertBean(bean);
+        }
+    }
+
+    /** A test that runs without Spring: an annotation of Spring's on its constructor gives nobody else a part. */
+    @ExtendWith(RdgExtension.class)
+    @RdgSeed(EXTENSION_SEED)
+    static class PlainAutowiredConstructorTest {
+
+        private final GeneratorConfig own;
+
+        @Autowired
+        PlainAutowiredConstructorTest(GeneratorConfig own) {
+            this.own = own;
+        }
+
+        @Test
+        void anAutowiredConstructorOfATestWithoutSpringKeepsTheExtensionsParameter() {
+            assertOwn(own);
+        }
+    }
+
+    @ExtendWith(RdgExtension.class)
+    @RdgSeed(EXTENSION_SEED)
+    static class PlainAnnotatedParametersTest {
+
+        @Test
+        void anAnnotatedParameterOfATestWithoutSpringIsTheExtensions(
+                @Qualifier("config") GeneratorConfig qualified, @Autowired GeneratorConfig autowired) {
+            assertOwn(qualified);
+            assertOwn(autowired);
+        }
+    }
+
+    @SpringJUnitConfig
+    @ExtendWith(RdgExtension.class)
+    @RdgSeed(EXTENSION_SEED)
+    static class MockBeanTest {
+
+        @Configuration(proxyBeanMethods = false)
+        static class Beans {}
+
+        private final GeneratorConfig mock;
+        private final GeneratorConfig own;
+
+        MockBeanTest(@MockitoBean GeneratorConfig mock, GeneratorConfig own) {
+            this.mock = mock;
+            this.own = own;
+        }
+
+        @Test
+        void aBeanOverrideParameterIsSpringsMockAndThePlainOneIsTheExtensions() {
+            assertTrue(Mockito.mockingDetails(mock).isMock(), "Spring gives the mock of the bean override");
+            assertOwn(own);
+        }
+    }
+
+    /** Spring's extension registered in a field instead of with {@code @ExtendWith}. */
+    @ContextConfiguration
+    @TestConstructor(autowireMode = AutowireMode.ALL)
+    @ExtendWith(RdgExtension.class)
+    @RdgSeed(EXTENSION_SEED)
+    static class RegisteredSpringExtensionTest {
+
+        @RegisterExtension
+        static final SpringExtension SPRING = new SpringExtension();
+
+        @Configuration(proxyBeanMethods = false)
+        static class Beans {
+
+            @Bean
+            GeneratorConfig generatorConfig() {
+                return GeneratorConfig.builder().seed(BEAN_SEED).build();
+            }
+        }
+
+        private final GeneratorConfig bean;
+
+        RegisteredSpringExtensionTest(GeneratorConfig bean) {
+            this.bean = bean;
+        }
+
+        @Test
+        void aSpringExtensionInAStaticFieldTakesPartInTheTest(
+                @Autowired GeneratorConfig autowired, GeneratorConfig own) {
+            assertBean(bean);
+            assertBean(autowired);
+            assertOwn(own);
         }
     }
 

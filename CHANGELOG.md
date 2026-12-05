@@ -85,11 +85,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The output of a mapper with the default inclusion is unchanged.
 - `RdgExtension` resolves only the parameters that are its own. A `RandomDataGenerator`, `GeneratorConfig` or
   `GeneratorConfig.Builder` parameter that Spring injects (`@Autowired`, `@Qualifier` or `@Value` on the parameter,
-  `@Autowired` or `@Inject` on the test class constructor, or `@TestConstructor(autowireMode = ALL)` on the class) or
-  that takes an argument of a `@ParameterizedTest` or of a `@ParameterizedClass` constructor is left to Spring or to
-  JUnit. Before, such a test failed with "Discovered multiple competing ParameterResolvers". The parameters beside
-  them still come from the extension, so a test can take the application's `@Autowired GeneratorConfig` and its own
-  seeded `RandomDataGenerator`.
+  or a test class constructor that Spring autowires) or that takes an argument of a `@ParameterizedTest` or of a
+  `@ParameterizedClass` constructor is left to Spring or to JUnit. Before, such a test failed with "Discovered
+  multiple competing ParameterResolvers". For a constructor the extension asks Spring Test's own rule, so it
+  follows `@Autowired` or `@Inject` on the constructor, `@TestConstructor(autowireMode = ALL)` wherever Spring
+  looks for it, and `spring.test.constructor.autowire.mode=all` in a test class that declares the
+  `SpringExtension`, for example through `@SpringBootTest`. The parameters beside them still come from the
+  extension, so a test can take the application's `@Autowired GeneratorConfig` and its own seeded
+  `RandomDataGenerator`.
 - A printed replay command replays the failing run where it is pasted, also when the environment of that run has
   `RDG_JUNIT_SEED`: the Gradle and the Maven command then start with `env -u RDG_JUNIT_SEED`. Before, the recipe
   that the command set beside that seed was a configuration error. A run that took its seed from the

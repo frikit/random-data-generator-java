@@ -11,10 +11,14 @@ import io.github.frikit.rdg.generator.RandomDataGenerator;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Executable;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Deque;
 import java.util.HashMap;
@@ -32,6 +36,7 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.DynamicTestInvocationContext;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.ExtensionConfigurationException;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ExtensionContext.Namespace;
@@ -57,14 +62,23 @@ import org.opentest4j.TestAbortedException;
  * <p><b>Parameters.</b> The extension resolves a parameter of one of those three types unless Spring or
  * JUnit supplies it, because JUnit fails a parameter that two resolvers support. It leaves to Spring a
  * parameter that carries {@code @Autowired}, {@code @Qualifier} or {@code @Value}, directly or on a composed
- * annotation, and every parameter of a test class constructor that carries {@code @Autowired} or
- * {@code @Inject} or whose class, or a class that encloses it, is under
- * {@code @TestConstructor(autowireMode = ALL)}. It leaves to JUnit a parameter that takes an argument of a
+ * annotation, and every parameter of a test class constructor that Spring autowires. With Spring Test on the
+ * class path the extension asks Spring's own rule ({@code TestConstructorUtils.isAutowirableConstructor}), so
+ * it follows Spring for a constructor that carries {@code @Autowired} or {@code @Inject}, for
+ * {@code @TestConstructor(autowireMode = ALL)} on the class, on an interface or superclass of it and on the
+ * enclosing classes that a {@code @Nested} class takes its Spring configuration from, and for the global
+ * {@code spring.test.constructor.autowire.mode=all} setting. A constructor that carries neither annotation is
+ * left to Spring only in a test class that declares Spring's {@code SpringExtension} with
+ * {@code @ExtendWith}, directly, on a composed annotation such as {@code @SpringBootTest}, or on a class that
+ * JUnit lets it inherit extensions from: under the global setting Spring's rule says yes for every test class,
+ * also one that does not run with Spring. Without Spring Test on the class path the extension reads the
+ * annotations by name. It leaves to JUnit a parameter that takes an argument of a
  * {@code @ParameterizedTest} or of the constructor of a {@code @ParameterizedClass}, and one that carries
  * {@code @AggregateWith}. The parameters beside those still come from the extension, so a test can take an
  * application's {@code @Autowired GeneratorConfig} and its own seeded {@code RandomDataGenerator}. Two cases
- * are out of the extension's sight and still fail as a parameter of two resolvers: a constructor that Spring
- * autowires because of the global {@code spring.test.constructor.autowire.mode=all} setting, and a
+ * are out of the extension's sight and still fail as a parameter of two resolvers: a constructor without
+ * {@code @Autowired} or {@code @Inject} that Spring autowires in a test class whose {@code SpringExtension} is
+ * registered in another way, such as a {@code @RegisterExtension} field, and a
  * {@code @BeforeParameterizedClassInvocation} or {@code @AfterParameterizedClassInvocation} method that
  * takes an argument of its parameterized class of one of the three types. Annotate that constructor with
  * {@code @Autowired}, and read that argument from the field or the constructor of the class instead.
@@ -239,6 +253,12 @@ public final class RdgExtension
     /** The annotation whose {@code autowireMode} tells Spring to inject every test class constructor. */
     private static final Set<String> SPRING_TEST_CONSTRUCTOR =
             Set.of("org.springframework.test.context.TestConstructor");
+    /** Spring Test's own rule for the constructors that it autowires, and the type of its second parameter. */
+    private static final String SPRING_TEST_CONSTRUCTOR_UTILS =
+            "org.springframework.test.context.support.TestConstructorUtils";
+
+    private static final String SPRING_PROPERTY_PROVIDER = "org.springframework.test.context.support.PropertyProvider";
+    private static final String SPRING_EXTENSION = "org.springframework.test.context.junit.jupiter.SpringExtension";
 
     /** JUnit's record of the parameters and the arguments of one parameterized invocation. */
     private static final String PARAMETER_INFO = "org.junit.jupiter.params.ParameterInfo";
@@ -264,6 +284,7 @@ public final class RdgExtension
     private static final Pattern DYNAMIC_SEGMENT = Pattern.compile("/\\[dynamic-(?:container|test):#(\\d+)]");
 
     private final Function<String, @Nullable String> environment;
+    private final Function<String, Optional<Class<?>>> classes;
 
     /** Creates the extension. */
     public RdgExtension() {
@@ -272,7 +293,16 @@ public final class RdgExtension
 
     /** Creates the extension with an explicit environment-variable lookup (for tests). */
     RdgExtension(Function<String, @Nullable String> environment) {
+        this(environment, name -> ReflectionSupport.tryToLoadClass(name).toOptional());
+    }
+
+    /**
+     * Creates the extension with an explicit environment-variable lookup and an explicit lookup of the
+     * classes of Spring Test by name (for tests of a class path without it).
+     */
+    RdgExtension(Function<String, @Nullable String> environment, Function<String, Optional<Class<?>>> classes) {
         this.environment = Objects.requireNonNull(environment, "environment must not be null");
+        this.classes = Objects.requireNonNull(classes, "classes must not be null");
     }
 
     /** Where the clock instant recorded in a failure recipe comes from. */
@@ -392,7 +422,7 @@ public final class RdgExtension
         return (type == RandomDataGenerator.class
                         || type == GeneratorConfig.class
                         || type == GeneratorConfig.Builder.class)
-                && !injectedBySpring(parameterContext)
+                && !injectedBySpring(parameterContext, extensionContext)
                 && !suppliedByArguments(parameterContext.getParameter(), extensionContext);
     }
 
@@ -454,11 +484,10 @@ public final class RdgExtension
      * Whether Spring's {@code SpringExtension} supports this parameter, so that it is not this extension's:
      * JUnit fails a parameter that two resolvers support. Spring injects a parameter that carries
      * {@code @Autowired}, {@code @Qualifier} or {@code @Value}, and every parameter of a test class
-     * constructor that carries {@code @Autowired} or {@code @Inject}, or whose class, or a class that
-     * encloses it, is under {@code @TestConstructor(autowireMode = ALL)}. The annotations are found by name,
-     * directly or on a composed annotation, because this module does not depend on Spring.
+     * constructor that it autowires. The annotations are found by name, directly or on a composed annotation,
+     * and Spring's rule for constructors is called by name, because this module does not depend on Spring.
      */
-    private static boolean injectedBySpring(ParameterContext parameterContext) {
+    private boolean injectedBySpring(ParameterContext parameterContext, ExtensionContext extensionContext) {
         if (annotation(parameterContext.getParameter(), SPRING_PARAMETER_ANNOTATIONS)
                 .isPresent()) {
             return true;
@@ -466,12 +495,88 @@ public final class RdgExtension
         if (!(parameterContext.getDeclaringExecutable() instanceof Constructor<?> constructor)) {
             return false;
         }
+        Optional<Method> springRule = springConstructorRule();
+        if (springRule.isEmpty()) {
+            return autowiredByName(constructor);
+        }
+        // Spring's rule says yes for every constructor of the JVM under its global autowire mode, also for a
+        // test that does not run with Spring. Only a constructor that asks for injection itself, or one of a
+        // class that declares the SpringExtension, has a second resolver.
+        return autowiredBySpring(springRule.get(), constructor, extensionContext)
+                && (annotation(constructor, SPRING_CONSTRUCTOR_ANNOTATIONS).isPresent()
+                        || declaresSpringExtension(extensionContext));
+    }
+
+    /**
+     * Finds the method with which Spring's {@code SpringExtension} decides whether it injects the parameters
+     * of a test class constructor, {@code TestConstructorUtils.isAutowirableConstructor(Executable,
+     * PropertyProvider)}, when Spring Test is on the class path. Asking Spring gives its answer for every
+     * place where it looks: the constructor, the class, its interfaces and superclasses, the enclosing classes
+     * that a {@code @Nested} class inherits from, and the global default.
+     */
+    private Optional<Method> springConstructorRule() {
+        return classes.apply(SPRING_PROPERTY_PROVIDER)
+                .flatMap(properties -> classes.apply(SPRING_TEST_CONSTRUCTOR_UTILS)
+                        .flatMap(utils -> ReflectionSupport.findMethod(
+                                utils, "isAutowirableConstructor", Executable.class, properties)));
+    }
+
+    /** Asks Spring's rule, which reads its global default from the JUnit configuration parameters as well. */
+    private static boolean autowiredBySpring(Method rule, Constructor<?> constructor, ExtensionContext context) {
+        Class<?> propertiesType = rule.getParameterTypes()[1];
+        // Spring calls the one method of the provider, get(String).
+        Object properties = Proxy.newProxyInstance(
+                propertiesType.getClassLoader(),
+                new Class<?>[] {propertiesType},
+                (proxy, method, arguments) ->
+                        context.getConfigurationParameter((String) arguments[0]).orElse(null));
+        return (Boolean) Objects.requireNonNull(ReflectionSupport.invokeMethod(rule, null, constructor, properties));
+    }
+
+    /**
+     * Whether the class of this context, or a class that JUnit lets it inherit extensions from, declares
+     * Spring's {@code SpringExtension} with {@code @ExtendWith}, directly or on a composed annotation such as
+     * {@code @SpringBootTest}.
+     */
+    private static boolean declaresSpringExtension(ExtensionContext context) {
+        for (Optional<ExtensionContext> current = Optional.of(context);
+                current.isPresent();
+                current = current.get().getParent()) {
+            boolean declared = current.get()
+                    .getTestClass()
+                    .filter(testClass ->
+                            AnnotationSupport.findRepeatableAnnotations(testClass, ExtendWith.class).stream()
+                                    .flatMap(extendWith -> Arrays.stream(extendWith.value()))
+                                    .anyMatch(RdgExtension::isSpringExtension))
+                    .isPresent();
+            if (declared) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSpringExtension(Class<?> extension) {
+        for (@Nullable Class<?> type = extension; type != null; type = type.getSuperclass()) {
+            if (type.getName().equals(SPRING_EXTENSION)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The rule without Spring Test on the class path, where only the names of the annotations can be read: a
+     * constructor that carries {@code @Autowired} or {@code @Inject}, or whose class, or a class that encloses
+     * it as an inner class, is under {@code @TestConstructor(autowireMode = ALL)}.
+     */
+    private static boolean autowiredByName(Constructor<?> constructor) {
         if (annotation(constructor, SPRING_CONSTRUCTOR_ANNOTATIONS).isPresent()) {
             return true;
         }
         for (@Nullable Class<?> testClass = constructor.getDeclaringClass();
                 testClass != null;
-                testClass = testClass.getEnclosingClass()) {
+                testClass = Modifier.isStatic(testClass.getModifiers()) ? null : testClass.getEnclosingClass()) {
             Optional<Annotation> testConstructor = annotation(testClass, SPRING_TEST_CONSTRUCTOR);
             if (testConstructor.isPresent()) {
                 return autowiresAll(testConstructor.get());

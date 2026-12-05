@@ -48,6 +48,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Javadoc of `RdgJacksonModule` and the README say that the module writes a `Schema` and does not read one, and
   that the written JSON Schema describes the shape of a row without the providers, so it does not save a `Schema`.
   The behaviour is unchanged.
+- `VERSIONING.md` says which versions of JUnit, Jackson and Spring Boot a release is built and tested against, that
+  earlier versions of the same major lines are untested, and that a build on the BOM of an earlier Spring Boot 4 has
+  to enforce that BOM (`enforcedPlatform(...)` in Gradle) to avoid a Spring Boot of mixed versions.
 
 ### Removed
 

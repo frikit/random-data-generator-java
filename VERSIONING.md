@@ -55,6 +55,20 @@ Every module runs on Java 17, and every release of a major line keeps it there: 
 `--release 17` against the Java 17 API, its Gradle module metadata declares Java 17 (`org.gradle.jvm.version`), and
 CI runs its tests on Java 17. Building random-data-generator-java itself needs JDK 21 or later.
 
+Each release is compiled and tested against one version of JUnit, Jackson and Spring Boot: the versions in
+`gradle/libs.versions.toml`, which the published POMs name as dependencies (JUnit 6.1.3, Jackson 3.3.0 and
+Spring Boot 4.2.0 when this section was last changed). Those are the versions a release is known to work with. No
+build or CI job runs the modules on an earlier version of the same major line, such as JUnit 6.0, Jackson 3.0 or
+Spring Boot 4.0 and 4.1, so such a combination is untested, and the table above promises nothing below the tested
+versions.
+
+A build that takes its versions from the BOM of an earlier Spring Boot 4 has to let that BOM decide every version.
+With Gradle's `platform(...)` a BOM only recommends: the starter's POM then raises `spring-boot`,
+`spring-boot-autoconfigure`, JUnit and Jackson to its own versions while `spring-boot-test` and
+`spring-boot-test-autoconfigure` stay on the BOM's, and Spring does not support a Spring Boot of mixed versions. Use
+`enforcedPlatform(...)` there; a BOM that Maven imports in `dependencyManagement` already decides. The modules then
+run on that BOM's JUnit, Jackson and Spring Boot, which is one of the untested combinations above.
+
 ## Where to look
 
 - [CHANGELOG.md](CHANGELOG.md) — per-release notes (Keep a Changelog format).

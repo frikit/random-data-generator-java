@@ -76,7 +76,10 @@ dependencies {
 </dependency>
 ```
 
-The JUnit module needs JUnit 6 (Jupiter 6.1), the Jackson module Jackson 3, and the starter Spring Boot 4.
+The JUnit module needs JUnit 6 (Jupiter 6.1), the Jackson module Jackson 3, and the starter Spring Boot 4. Each
+release is built and tested against one version of each;
+[VERSIONING.md](VERSIONING.md#platform-requirements) names them and says what a build on the BOM of an earlier
+Spring Boot 4 has to do.
 
 ## JUnit
 

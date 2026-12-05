@@ -342,18 +342,22 @@ public final class RdgExtension implements BeforeEachCallback, ParameterResolver
             ExtensionContext context, SeedInfo info, GenerationRecipe recipe, String serialized) {
         StringBuilder message = new StringBuilder();
         String testName = info.redactInvocationNames() ? redactedTestName(context) : context.getDisplayName();
+        // Seeds are joined as text, never formatted: a formatter writes numbers in the digits of the default
+        // locale, and the hint must stay a Java literal.
+        message.append("random-data-generator: test '").append(testName);
         if (info.pinned()) {
-            message.append(
-                    "random-data-generator: test '%s' failed with pinned seed %d.".formatted(testName, info.seed()));
+            message.append("' failed with pinned seed ").append(info.seed()).append('.');
         } else {
-            message.append(unpinnedFactoryClass(context)
-                    .map(classInfo ->
-                            ("random-data-generator: test '%s' failed with seed %d. Annotate it with @RdgSeed(%dL)"
-                                            + " and its class with @RdgSeed(%dL) to reproduce this run.")
-                                    .formatted(testName, info.seed(), info.seed(), classInfo.seed()))
-                    .orElseGet(() ->
-                            "random-data-generator: test '%s' failed with seed %d. Annotate it with @RdgSeed(%dL) to reproduce this run."
-                                    .formatted(testName, info.seed(), info.seed())));
+            message.append("' failed with seed ")
+                    .append(info.seed())
+                    .append(". Annotate it with @RdgSeed(")
+                    .append(info.seed())
+                    .append("L)");
+            unpinnedFactoryClass(context)
+                    .ifPresent(classInfo -> message.append(" and its class with @RdgSeed(")
+                            .append(classInfo.seed())
+                            .append("L)"));
+            message.append(" to reproduce this run.");
         }
         message.append(System.lineSeparator()).append(clockLine(info.clockSource(), recipe));
         StringJoiner classRecipes = new StringJoiner(",");

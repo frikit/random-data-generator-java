@@ -51,6 +51,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The JUnit extension's failure line writes the seed in ASCII digits under every default locale. Under a locale
+  with other digits, such as `ar-EG`, it printed `@RdgSeed(٤٢L)`, which is not a Java literal.
 - A change to the starter's `additional-spring-configuration-metadata.json` now recompiles the module, so the
   generated configuration metadata never keeps a property that the file no longer lists.
 

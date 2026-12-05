@@ -168,6 +168,54 @@ class RdgJacksonTest {
     }
 
     @Test
+    @DisplayName("schema members are written whole whatever containers hold them, nested in one another")
+    void schemaSerializationKeepsTheMembersOfSchemasInNestedContainers() {
+        Map<String, Object> alternative = new LinkedHashMap<>();
+        alternative.put("properties", Map.of("extra", Map.of()));
+        alternative.put("additionalProperties", false);
+        String wholeAlternative = "{\"properties\":{\"extra\":{}},\"additionalProperties\":false}";
+        Iterable<Object> iterable = () -> List.<Object>of(alternative).iterator();
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        // Core keeps an array as it is, with everything in it: a set in a map in an array stays a set.
+        metadata.put("allOf", new Object[] {Map.of("anyOf", Set.of(alternative))});
+        metadata.put("oneOf", List.of(new Object[] {Set.of(alternative)}, new Object[][] {{iterable}}));
+        // A Jackson tree is iterable and writes itself: an object node stays an object.
+        JsonNode tree = RdgJackson.newJsonMapper().readTree("{\"a\":{},\"b\":[]}");
+        metadata.put("enum", new Object[] {new int[] {1, 2}, List.of(), Map.of(), new Object[0], "", tree});
+        Map<String, SchemaValueProvider> fields = new LinkedHashMap<>();
+        fields.put("payload", SchemaValueProvider.withJsonSchema(ctx -> Map.of("extra", 123), metadata));
+        Schema schema = new Schema(fields);
+
+        JsonNode payload = RdgJackson.newJsonMapper()
+                .valueToTree(schema)
+                .path("properties")
+                .path("payload");
+        assertEquals(
+                "[{\"anyOf\":[" + wholeAlternative + "]}]",
+                payload.path("allOf").toString());
+        assertEquals(
+                "[[[" + wholeAlternative + "]],[[[" + wholeAlternative + "]]]]",
+                payload.path("oneOf").toString());
+        assertEquals(
+                "[[1,2],[],{},[],\"\",{\"a\":{},\"b\":[]}]",
+                payload.path("enum").toString());
+
+        for (JsonInclude.Include inclusion :
+                List.of(JsonInclude.Include.NON_EMPTY, JsonInclude.Include.NON_NULL, JsonInclude.Include.NON_DEFAULT)) {
+            JsonMapper mapper = RdgJackson.configure(JsonMapper.builder())
+                    .changeDefaultPropertyInclusion(ignored -> JsonInclude.Value.construct(inclusion, inclusion))
+                    .build();
+
+            assertEquals(
+                    payload,
+                    mapper.readTree(mapper.writeValueAsString(schema))
+                            .path("properties")
+                            .path("payload"),
+                    "inclusion " + inclusion);
+        }
+    }
+
+    @Test
     @DisplayName("a written schema cannot be read back as a Schema: the module has no deserializer")
     void schemaIsWrittenAndNotRead() {
         Map<String, SchemaValueProvider> fields = new LinkedHashMap<>();

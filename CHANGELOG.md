@@ -83,7 +83,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   mapper with `JsonInclude.Include.NON_EMPTY` dropped the `{}` of a property without metadata, and one with
   `NON_NULL` or `NON_DEFAULT` dropped `null` and default members, while `required` still listed the property and
   `additionalProperties` was `false`, so the written schema rejected the rows of its own `Schema`. This holds for
-  the schemas inside the lists and the arrays of a provider's metadata too, such as the alternatives of an `anyOf`.
+  the schemas inside every container of a provider's metadata too, such as the alternatives of an `anyOf` in a
+  list, a set or an array, however the containers are nested.
   The output of a mapper with the default inclusion is unchanged.
 - `RdgExtension` resolves only the parameters that are its own. A `RandomDataGenerator`, `GeneratorConfig` or
   `GeneratorConfig.Builder` parameter that Spring's `SpringExtension` resolves, or that takes an argument of a

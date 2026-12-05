@@ -7,11 +7,11 @@ package io.github.frikit.rdg.jackson;
 
 import io.github.frikit.rdg.generator.schema.Schema;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.JsonGenerator;
+import tools.jackson.databind.JacksonSerializable;
 import tools.jackson.databind.SerializationContext;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.module.SimpleModule;
@@ -63,6 +63,13 @@ public final class RdgJacksonModule extends SimpleModule {
          * Writes one node of the document with every member it has. The mapper's own map serializer would
          * apply the mapper's inclusion rules to the members, and a rule such as {@code NON_EMPTY} drops the
          * {@code {}} of an unconstrained property, which the document still lists under {@code required}.
+         *
+         * <p>Every container is written here, whatever container holds it, so that no object of the document
+         * reaches the mapper: a {@code Map} is an object, and an {@code Iterable} and an array of objects are
+         * arrays, as they are for core. Core copies the maps and the iterables of a provider's metadata and
+         * keeps an array as it is, with every kind of collection that it holds. The mapper writes the values
+         * that hold no other value, which includes an array of primitives, and a Jackson tree, which writes
+         * itself under no inclusion rule.
          */
         private static void write(@Nullable Object node, JsonGenerator gen, SerializationContext ctxt) {
             if (node instanceof Map<?, ?> object) {
@@ -75,14 +82,16 @@ public final class RdgJacksonModule extends SimpleModule {
                     write(member.getValue(), gen, ctxt);
                 }
                 gen.writeEndObject();
-            } else if (node instanceof List<?> array) {
+            } else if (node instanceof JacksonSerializable) {
+                // A Jackson tree is iterable and is not a list of its members: it writes itself, whole.
+                ctxt.writeValue(gen, node);
+            } else if (node instanceof Iterable<?> array) {
                 gen.writeStartArray();
                 for (Object item : array) {
                     write(item, gen, ctxt);
                 }
                 gen.writeEndArray();
             } else if (node instanceof Object[] array) {
-                // Core copies the lists of a provider's metadata and keeps an array as it is.
                 write(Arrays.asList(array), gen, ctxt);
             } else {
                 ctxt.writeValue(gen, node);

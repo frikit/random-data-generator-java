@@ -82,7 +82,9 @@ Inside the extension:
 ## jackson
 
 `RdgJacksonModule` is a Jackson 3 (`tools.jackson`) `SimpleModule` named `random-data-generator-jackson`. It
-serializes a core `Schema` as the document of `Schema.toJsonSchema()`. `RdgJackson.configure(builder)` adds the module
+serializes a core `Schema` as the document of `Schema.toJsonSchema()`, which it writes with a private mapper of
+Jackson's defaults that includes every value, so that no inclusion rule of the user's mapper drops a member of the
+document; only that mapper's `ORDER_MAP_ENTRIES_BY_KEYS` is followed. `RdgJackson.configure(builder)` adds the module
 to a mapper builder, and `RdgJackson.newJsonMapper()` builds a mapper with it. Jackson 3 mappers are immutable, so the
 module is added while a mapper is built; Spring Boot 4 registers every Jackson module bean. There is no Jackson 2
 support. Jackson 3 databind brings the 2.x `jackson-annotations` itself; `gradle/libs.versions.toml` explains why it

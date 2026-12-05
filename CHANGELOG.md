@@ -88,9 +88,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   mapper with `JsonInclude.Include.NON_EMPTY` dropped the `{}` of a property without metadata, and one with
   `NON_NULL` or `NON_DEFAULT` dropped `null` and default members, while `required` still listed the property and
   `additionalProperties` was `false`, so the written schema rejected the rows of its own `Schema`. This holds for
-  the schemas inside every container of a provider's metadata too, such as the alternatives of an `anyOf` in a
-  list, a set or an array, however the containers are nested.
-  The output of a mapper with the default inclusion is unchanged.
+  the schemas inside every value of a provider's metadata too, such as the alternatives of an `anyOf` in a list,
+  a set, an array, an `Optional`, a record, a bean or a Jackson tree, however they are nested, for an inclusion
+  rule set for a type as well, and under `SerializationFeature.WRITE_EMPTY_JSON_ARRAYS` or
+  `JsonNodeFeature.WRITE_NULL_PROPERTIES` turned off. The module writes the document with a mapper of its own
+  that has Jackson's defaults and follows only `SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS` of the mapper, so
+  a serializer, module or setting of the mapper no longer applies to a value inside the document: a
+  `LocalDate` in the metadata, for example, is written as Jackson writes it by default. The output of a mapper
+  with Jackson's defaults is unchanged.
 - `RdgExtension` resolves only the parameters that are its own. A `RandomDataGenerator`, `GeneratorConfig` or
   `GeneratorConfig.Builder` parameter that Spring's `SpringExtension` resolves, or that takes an argument of a
   `@ParameterizedTest` or of a `@ParameterizedClass` constructor, is left to Spring or to JUnit. Before, such a

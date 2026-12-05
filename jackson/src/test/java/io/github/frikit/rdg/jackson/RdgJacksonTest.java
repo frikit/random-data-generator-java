@@ -5,6 +5,7 @@
  */
 package io.github.frikit.rdg.jackson;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -35,14 +36,23 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import tools.jackson.core.JsonGenerator;
 import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.SerializationContext;
 import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.ValueSerializer;
+import tools.jackson.databind.cfg.JsonNodeFeature;
 import tools.jackson.databind.exc.InvalidFormatException;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
+import tools.jackson.databind.node.POJONode;
 
 @DisplayName("random-data-generator jackson integration")
 class RdgJacksonTest {
@@ -209,10 +219,14 @@ class RdgJacksonTest {
 
             assertEquals(
                     payload,
+                    mapper.valueToTree(schema).path("properties").path("payload"),
+                    "inclusion " + inclusion + " as a tree");
+            assertEquals(
+                    payload,
                     mapper.readTree(mapper.writeValueAsString(schema))
                             .path("properties")
                             .path("payload"),
-                    "inclusion " + inclusion);
+                    "inclusion " + inclusion + " as text");
         }
     }
 
@@ -406,5 +420,128 @@ class RdgJacksonTest {
         RdgJackson.newJsonMapper().valueToTree(exported);
 
         assertEquals(untouched.nextRecord(), exported.nextRecord());
+    }
+
+    @Test
+    @DisplayName("a value inside the schema is written as Jackson writes it by default, whatever the mapper adds")
+    void schemaValuesFollowJacksonsDefaultsAndNotTheSerializersOfTheMapper() {
+        Map<String, SchemaValueProvider> fields = new LinkedHashMap<>();
+        fields.put(
+                "day",
+                SchemaValueProvider.withJsonSchema(
+                        ctx -> "2026-01-02", Map.of("examples", List.of(LocalDate.of(2026, 1, 2)))));
+        Schema schema = new Schema(fields);
+        JsonMapper custom = RdgJackson.configure(JsonMapper.builder())
+                .addModule(new SimpleModule().addSerializer(LocalDate.class, new ValueSerializer<LocalDate>() {
+                    @Override
+                    public void serialize(LocalDate value, JsonGenerator gen, SerializationContext ctxt) {
+                        gen.writeString("the application's day");
+                    }
+                }))
+                .build();
+
+        assertEquals("\"the application's day\"", custom.writeValueAsString(LocalDate.of(2026, 1, 2)));
+        assertEquals(
+                "[\"2026-01-02\"]",
+                custom.valueToTree(schema)
+                        .path("properties")
+                        .path("day")
+                        .path("examples")
+                        .toString());
+    }
+
+    /** One alternative of a schema, as a record: the default value of its flag is a constraint. */
+    record Alternative(Map<String, Object> properties, boolean additionalProperties) {}
+
+    /** The same alternative as a bean. */
+    public static final class AlternativeBean {
+
+        public Map<String, Object> getProperties() {
+            return Map.of("extra", Map.of());
+        }
+
+        public boolean isAdditionalProperties() {
+            return false;
+        }
+    }
+
+    @Test
+    @DisplayName("schema is written whole whatever holds a value of it, under every inclusion rule and tree feature")
+    void schemaSerializationKeepsEveryValueWhateverHoldsIt() {
+        Map<String, Object> alternative = new LinkedHashMap<>();
+        alternative.put("properties", Map.of("extra", Map.of()));
+        alternative.put("additionalProperties", false);
+        String whole = "{\"properties\":{\"extra\":{}},\"additionalProperties\":false}";
+        Map<String, Object> nullMember = new LinkedHashMap<>();
+        nullMember.put("default", null);
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("anyOf", new Object[] {
+            new POJONode(alternative),
+            Optional.of(alternative),
+            new Alternative(Map.of("extra", Map.of()), false),
+            new AlternativeBean(),
+            alternative
+        });
+        metadata.put("allOf", new Map<?, ?>[] {alternative});
+        metadata.put("oneOf", new Object[] {Map.of("anyOf", Set.of(alternative))});
+        metadata.put("not", Optional.of(List.of(nullMember, List.of())));
+        metadata.put("examples", new Object[] {RdgJackson.newJsonMapper().readTree("{\"a\":[],\"b\":null}")});
+        Map<String, SchemaValueProvider> fields = new LinkedHashMap<>();
+        fields.put("payload", SchemaValueProvider.withJsonSchema(ctx -> Map.of("extra", 123), metadata));
+        Schema schema = new Schema(fields);
+
+        JsonMapper defaults = RdgJackson.newJsonMapper();
+        JsonNode document = defaults.valueToTree(schema);
+        assertEquals(
+                "{\"anyOf\":[" + whole + "," + whole + "," + whole + ","
+                        + "{\"additionalProperties\":false,\"properties\":{\"extra\":{}}}," + whole + "],"
+                        + "\"allOf\":[" + whole + "],"
+                        + "\"oneOf\":[{\"anyOf\":[" + whole + "]}],"
+                        + "\"not\":[{\"default\":null},[]],"
+                        + "\"examples\":[{\"a\":[],\"b\":null}]}",
+                document.path("properties").path("payload").toString());
+        assertEquals(document, defaults.readTree(defaults.writeValueAsString(schema)));
+
+        Map<String, JsonMapper> mappers = new LinkedHashMap<>();
+        for (JsonInclude.Include inclusion : List.of(
+                JsonInclude.Include.NON_NULL,
+                JsonInclude.Include.NON_ABSENT,
+                JsonInclude.Include.NON_EMPTY,
+                JsonInclude.Include.NON_DEFAULT)) {
+            mappers.put(
+                    "default inclusion " + inclusion,
+                    RdgJackson.configure(JsonMapper.builder())
+                            .changeDefaultPropertyInclusion(
+                                    ignored -> JsonInclude.Value.construct(inclusion, inclusion))
+                            .build());
+        }
+        JsonInclude.Value nonEmpty =
+                JsonInclude.Value.construct(JsonInclude.Include.NON_EMPTY, JsonInclude.Include.NON_EMPTY);
+        mappers.put(
+                "inclusion of each type",
+                RdgJackson.configure(JsonMapper.builder())
+                        .withConfigOverride(Map.class, override -> override.setInclude(nonEmpty))
+                        .withConfigOverride(Optional.class, override -> override.setInclude(nonEmpty))
+                        .withConfigOverride(
+                                Alternative.class,
+                                override -> override.setInclude(JsonInclude.Value.construct(
+                                        JsonInclude.Include.NON_DEFAULT, JsonInclude.Include.NON_DEFAULT)))
+                        .withConfigOverride(AlternativeBean.class, override -> override.setInclude(nonEmpty))
+                        .build());
+        mappers.put(
+                "tree features",
+                RdgJackson.configure(JsonMapper.builder())
+                        .disable(SerializationFeature.WRITE_EMPTY_JSON_ARRAYS)
+                        .disable(JsonNodeFeature.WRITE_NULL_PROPERTIES)
+                        .build());
+        // An alternative that lost its properties still forbids other properties, so it rejects every row.
+        assertAll(mappers.entrySet().stream()
+                .flatMap(mapper -> Stream.<Executable>of(
+                        () -> assertEquals(
+                                document, mapper.getValue().valueToTree(schema), mapper.getKey() + " as a tree"),
+                        () -> assertEquals(
+                                document,
+                                mapper.getValue().readTree(mapper.getValue().writeValueAsString(schema)),
+                                mapper.getKey() + " as text"))));
     }
 }

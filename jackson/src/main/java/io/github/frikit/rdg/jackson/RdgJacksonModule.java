@@ -5,16 +5,12 @@
  */
 package io.github.frikit.rdg.jackson;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.frikit.rdg.generator.schema.Schema;
-import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.Map;
-import java.util.TreeMap;
-import org.jspecify.annotations.Nullable;
 import tools.jackson.core.JsonGenerator;
-import tools.jackson.databind.JacksonSerializable;
 import tools.jackson.databind.SerializationContext;
 import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.std.StdSerializer;
 
@@ -23,9 +19,16 @@ import tools.jackson.databind.ser.std.StdSerializer;
  * the JSON Schema document of {@link Schema#toJsonSchema()}.
  *
  * <p>The document is written whole, whatever inclusion rule the mapper has: a rule such as
- * {@code JsonInclude.Include.NON_EMPTY} or {@code NON_NULL} applies to the mapper's other values and drops no
- * member of a schema. A mapper with {@code SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS} writes the members
- * of each object of the document in key order.
+ * {@code JsonInclude.Include.NON_EMPTY} or {@code NON_NULL}, set as the default or for a type, and the tree
+ * settings {@code SerializationFeature.WRITE_EMPTY_JSON_ARRAYS} and {@code JsonNodeFeature.WRITE_NULL_PROPERTIES}
+ * apply to the mapper's other values and drop no member of a schema, whatever holds it in a provider's metadata:
+ * a {@code Map}, a collection, an array, an {@code Optional}, a record, a bean or a Jackson tree. The module
+ * writes the document with a mapper of its own that has Jackson's defaults, so the serializers, modules and
+ * other settings of the mapper do not apply inside it either: a value in the metadata is written as a mapper
+ * with Jackson's defaults writes it. Only {@code SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS} is followed: a
+ * mapper with it writes the members of each map of the document in key order. The document goes to the
+ * mapper's generator, so the output format and the generator's settings, such as indentation, are the
+ * mapper's.
  *
  * <p>The module writes and does not read: it has no deserializer, and {@code mapper.readValue(json,
  * Schema.class)} fails. The JSON Schema describes the shape of a row, the names and the JSON types of its
@@ -55,49 +58,43 @@ public final class RdgJacksonModule extends SimpleModule {
             super(Schema.class);
         }
 
+        /**
+         * Writes the document of {@link Schema#toJsonSchema()} through a mapper of its own instead of the mapper
+         * that serializes the {@code Schema}. Every serializer of a mapper reads the mapper's inclusion rules,
+         * also the serializer of a value that holds the document's objects, such as a {@code Map}, an
+         * {@code Optional}, a record, a bean or a Jackson tree, and a rule such as {@code NON_EMPTY} drops the
+         * {@code {}} of an unconstrained property, which the document still lists under {@code required}. The
+         * mapper of the document has Jackson's defaults and includes every value, so no rule of the mapper that
+         * serializes the {@code Schema} applies to anything inside the document, whatever holds it; only the order
+         * of map entries follows that mapper. The document is written to the generator of that mapper, so its
+         * output format and the settings of its generator apply.
+         */
         @Override
         public void serialize(Schema value, JsonGenerator gen, SerializationContext ctxt) {
-            write(value.toJsonSchema(), gen, ctxt);
+            JsonMapper mapper = ctxt.isEnabled(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+                    ? DocumentMappers.ORDERED_BY_KEY
+                    : DocumentMappers.IN_ORDER;
+            mapper.writeValue(gen, value.toJsonSchema());
         }
+    }
 
-        /**
-         * Writes one node of the document with every member it has. The mapper's own map serializer would
-         * apply the mapper's inclusion rules to the members, and a rule such as {@code NON_EMPTY} drops the
-         * {@code {}} of an unconstrained property, which the document still lists under {@code required}.
-         *
-         * <p>Every container is written here, whatever container holds it, so that no object of the document
-         * reaches the mapper: a {@code Map} is an object, and an {@code Iterable} and an array of objects are
-         * arrays, as they are for core. Core copies the maps and the iterables of a provider's metadata and
-         * keeps an array as it is, with every kind of collection that it holds. The mapper writes the values
-         * that hold no other value, which includes an array of primitives and a {@code Path}, and a Jackson
-         * tree, which writes itself under no inclusion rule.
-         */
-        private static void write(@Nullable Object node, JsonGenerator gen, SerializationContext ctxt) {
-            if (node instanceof Map<?, ?> object) {
-                Map<?, ?> members = ctxt.isEnabled(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
-                        ? new TreeMap<Object, Object>(object)
-                        : object;
-                gen.writeStartObject();
-                for (Map.Entry<?, ?> member : members.entrySet()) {
-                    gen.writeName(member.getKey().toString());
-                    write(member.getValue(), gen, ctxt);
-                }
-                gen.writeEndObject();
-            } else if (node instanceof JacksonSerializable || node instanceof Path) {
-                // Both are iterable and neither is a list of its members: a Jackson tree writes itself, whole,
-                // and a path, which iterates over its own names without end, is one string for the mapper.
-                ctxt.writeValue(gen, node);
-            } else if (node instanceof Iterable<?> array) {
-                gen.writeStartArray();
-                for (Object item : array) {
-                    write(item, gen, ctxt);
-                }
-                gen.writeEndArray();
-            } else if (node instanceof Object[] array) {
-                write(Arrays.asList(array), gen, ctxt);
-            } else {
-                ctxt.writeValue(gen, node);
-            }
+    /** The mappers that write a schema document, created when the first schema is written. */
+    private static final class DocumentMappers {
+
+        static final JsonMapper IN_ORDER = documentMapper(false);
+        static final JsonMapper ORDERED_BY_KEY = documentMapper(true);
+
+        private DocumentMappers() {}
+
+        private static JsonMapper documentMapper(boolean orderedByKey) {
+            return JsonMapper.builder()
+                    .changeDefaultPropertyInclusion(ignored ->
+                            JsonInclude.Value.construct(JsonInclude.Include.ALWAYS, JsonInclude.Include.ALWAYS))
+                    .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, orderedByKey)
+                    // The generator belongs to the mapper that writes the Schema, which flushes it when it is done.
+                    .disable(SerializationFeature.FLUSH_AFTER_WRITE_VALUE)
+                    .addModule(new RdgJacksonModule())
+                    .build();
         }
     }
 }

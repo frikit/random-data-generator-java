@@ -88,9 +88,11 @@ class RdgExtensionEngineTest {
 
     @Test
     void failureOutputWritesSeedsInAsciiDigitsWhateverTheDefaultLocale() {
-        Locale previous = Locale.getDefault();
+        // Numbers are formatted in the locale of the FORMAT category, which alone is changed and put back: setting
+        // the general default would also reset the FORMAT and DISPLAY defaults that the caller had set.
+        Locale previous = Locale.getDefault(Locale.Category.FORMAT);
         // A locale whose default digits are not ASCII, so a formatter that follows it writes ٤٢ for 42.
-        Locale.setDefault(Locale.forLanguageTag("ar-EG"));
+        Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("ar-EG"));
         try {
             EngineTestSupport.Captured unpinned = EngineTestSupport.runCapturingStderr(UnpinnedFailingFixture.class);
             String seed = singleSeedReportEntry(unpinned.results());
@@ -112,7 +114,7 @@ class RdgExtensionEngineTest {
                     .matcher(factory.stderr());
             assertTrue(hint.find(), factory.stderr());
         } finally {
-            Locale.setDefault(previous);
+            Locale.setDefault(Locale.Category.FORMAT, previous);
         }
     }
 

@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.frikit.rdg.generator.GeneratorConfig;
 import io.github.frikit.rdg.generator.commerce.OrderInfo;
 import io.github.frikit.rdg.generator.datetime.ZoneOffsetGenerator;
@@ -27,14 +28,17 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.exc.InvalidFormatException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -91,6 +95,66 @@ class RdgJacksonTest {
         assertEquals(mapper.valueToTree(schema), parsed);
         assertEquals(
                 "string", parsed.path("properties").path("name").path("type").asString());
+    }
+
+    @Test
+    @DisplayName("schema is written whole under every inclusion rule of the mapper")
+    void schemaSerializationIgnoresTheInclusionRulesOfTheMapper() {
+        Map<String, Object> nullableChoice = new LinkedHashMap<>();
+        nullableChoice.put("enum", Arrays.asList("a", null));
+        nullableChoice.put("default", null);
+        nullableChoice.put("examples", List.of());
+        nullableChoice.put("deprecated", false);
+        nullableChoice.put("minLength", 0);
+        Map<String, SchemaValueProvider> fields = new LinkedHashMap<>();
+        // A provider without metadata exports as {}, the JSON Schema that accepts every value.
+        fields.put("free", ctx -> "real value");
+        fields.put("choice", SchemaValueProvider.withJsonSchema(ctx -> "a", nullableChoice));
+        Schema schema = new Schema(fields);
+        JsonNode whole = RdgJackson.newJsonMapper().valueToTree(schema);
+        assertEquals(
+                Set.of("free", "choice"),
+                Set.copyOf(whole.path("properties").propertyNames()),
+                "the default mapper writes every property");
+        assertTrue(whole.path("properties").path("choice").path("default").isNull());
+
+        for (JsonInclude.Include inclusion : List.of(
+                JsonInclude.Include.NON_NULL,
+                JsonInclude.Include.NON_ABSENT,
+                JsonInclude.Include.NON_EMPTY,
+                JsonInclude.Include.NON_DEFAULT)) {
+            JsonMapper mapper = RdgJackson.configure(JsonMapper.builder())
+                    .changeDefaultPropertyInclusion(ignored -> JsonInclude.Value.construct(inclusion, inclusion))
+                    .build();
+
+            // A schema that lost a property still requires it and allows no other, so it rejects every row.
+            assertEquals(whole, mapper.valueToTree(schema), inclusion + " as a tree");
+            assertEquals(whole, mapper.readTree(mapper.writeValueAsString(schema)), inclusion + " as text");
+        }
+    }
+
+    @Test
+    @DisplayName("schema members are in key order where the mapper orders map entries")
+    void schemaSerializationOrdersMembersWhereTheMapperOrdersMapEntries() {
+        Map<String, SchemaValueProvider> fields = new LinkedHashMap<>();
+        fields.put("zeta", SchemaValueProvider.withSample(ctx -> "z", "z"));
+        fields.put("alpha", ctx -> "a");
+        Schema schema = new Schema(fields);
+        JsonMapper ordering = RdgJackson.configure(JsonMapper.builder())
+                .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+                .build();
+
+        assertEquals(
+                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"additionalProperties\":false,"
+                        + "\"properties\":{\"alpha\":{},\"zeta\":{\"type\":\"string\"}},"
+                        + "\"required\":[\"zeta\",\"alpha\"],\"type\":\"object\"}",
+                ordering.writeValueAsString(schema));
+        assertEquals(
+                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\","
+                        + "\"additionalProperties\":false,"
+                        + "\"properties\":{\"zeta\":{\"type\":\"string\"},\"alpha\":{}},"
+                        + "\"required\":[\"zeta\",\"alpha\"]}",
+                RdgJackson.newJsonMapper().writeValueAsString(schema));
     }
 
     @Test

@@ -6,14 +6,24 @@
 package io.github.frikit.rdg.jackson;
 
 import io.github.frikit.rdg.generator.schema.Schema;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.std.StdSerializer;
 
 /**
  * Jackson 3 ({@code tools.jackson}) module for random-data-generator types: it serializes a {@link Schema} as
  * the JSON Schema document of {@link Schema#toJsonSchema()}.
+ *
+ * <p>The document is written whole, whatever inclusion rule the mapper has: a rule such as
+ * {@code JsonInclude.Include.NON_EMPTY} or {@code NON_NULL} applies to the mapper's other values and drops no
+ * member of a schema. A mapper with {@code SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS} writes the members
+ * of each object of the document in key order.
  *
  * <p>Jackson 3 mappers are immutable, so the module is registered while a mapper is built, for
  * example with {@code JsonMapper.builder().addModule(new RdgJacksonModule()).build()} or
@@ -38,7 +48,34 @@ public final class RdgJacksonModule extends SimpleModule {
 
         @Override
         public void serialize(Schema value, JsonGenerator gen, SerializationContext ctxt) {
-            ctxt.writeValue(gen, value.toJsonSchema());
+            write(value.toJsonSchema(), gen, ctxt);
+        }
+
+        /**
+         * Writes one node of the document with every member it has. The mapper's own map serializer would
+         * apply the mapper's inclusion rules to the members, and a rule such as {@code NON_EMPTY} drops the
+         * {@code {}} of an unconstrained property, which the document still lists under {@code required}.
+         */
+        private static void write(@Nullable Object node, JsonGenerator gen, SerializationContext ctxt) {
+            if (node instanceof Map<?, ?> object) {
+                Map<?, ?> members = ctxt.isEnabled(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+                        ? new TreeMap<Object, Object>(object)
+                        : object;
+                gen.writeStartObject();
+                for (Map.Entry<?, ?> member : members.entrySet()) {
+                    gen.writeName(member.getKey().toString());
+                    write(member.getValue(), gen, ctxt);
+                }
+                gen.writeEndObject();
+            } else if (node instanceof List<?> array) {
+                gen.writeStartArray();
+                for (Object item : array) {
+                    write(item, gen, ctxt);
+                }
+                gen.writeEndArray();
+            } else {
+                ctxt.writeValue(gen, node);
+            }
         }
     }
 }

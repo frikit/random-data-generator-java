@@ -139,6 +139,20 @@ class RdgStreamsAndCustomizersTest {
     }
 
     @Test
+    @DisplayName("a stream name of several lines is rejected, whichever line break it has")
+    void multiLineStreamNameIsRejected() {
+        runner.withPropertyValues("rdg.seed=42").run(context -> {
+            RdgObjectFakerFactory factory = context.getBean(RdgObjectFakerFactory.class);
+            for (String name : List.of("order\n42", "order\r42")) {
+                IllegalArgumentException failure =
+                        assertThrows(IllegalArgumentException.class, () -> factory.generator(Account.class, name));
+                // The factory's own message, which names its parameter.
+                assertEquals("streamName must be a non-blank single-line value", failure.getMessage());
+            }
+        });
+    }
+
+    @Test
     @DisplayName("provider customizers run once, in order, when the hub is created")
     void providerCustomizersApplyInOrder() {
         runner.withUserConfiguration(CustomizerConfiguration.class).run(context -> {

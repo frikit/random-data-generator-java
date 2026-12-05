@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -18,12 +19,15 @@ import io.github.frikit.rdg.generator.provider.ProviderHub;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -32,7 +36,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 class RdgAutoConfigurationTest {
 
@@ -303,6 +306,11 @@ class RdgAutoConfigurationTest {
                 metadata.keySet());
         assertTrue(metadata.values().stream()
                 .allMatch(property -> !property.path("description").asString().isBlank()));
+        // The annotation processor writes the source type; the hand-written additional metadata has none.
+        assertTrue(metadata.values().stream()
+                .allMatch(property -> RdgProperties.class
+                        .getName()
+                        .equals(property.path("sourceType").asString())));
 
         assertEquals(
                 defaults.getLocale().toLanguageTag(),
@@ -381,6 +389,43 @@ class RdgAutoConfigurationTest {
         public int age;
     }
 
+    @Test
+    @DisplayName("user-provided RdgObjectFakerFactory bean overrides auto-configured one")
+    void userOverridesObjectFakerFactory() {
+        runner.withUserConfiguration(CustomFactoryConfiguration.class).run(context -> {
+            assertNull(context.getStartupFailure());
+            assertEquals(
+                    Set.of("customFactory"),
+                    context.getBeansOfType(RdgObjectFakerFactory.class).keySet());
+        });
+    }
+
+    @Test
+    @DisplayName("clock without clock-zone is in UTC, whatever the time zone of the JVM")
+    void clockWithoutZoneIsUtc() {
+        TimeZone previous = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"));
+        try {
+            runner.withPropertyValues("rdg.clock=2026-01-01T00:00:00Z").run(context -> {
+                GeneratorConfig config = context.getBean(GeneratorConfig.class);
+                assertEquals(ZoneId.of("UTC"), config.getClock().getZone());
+                assertEquals(
+                        Instant.parse("2026-01-01T00:00:00Z"), config.getClock().instant());
+            });
+        } finally {
+            TimeZone.setDefault(previous);
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class CustomFactoryConfiguration {
+
+        @Bean
+        RdgObjectFakerFactory customFactory(GeneratorConfig config) {
+            return new RdgObjectFakerFactory(config);
+        }
+    }
+
     @Configuration(proxyBeanMethods = false)
     static class CustomConfigConfiguration {
 
@@ -412,12 +457,9 @@ class RdgAutoConfigurationTest {
                 mergeRdgProperties(input, metadata);
             }
         }
-        try (InputStream input = RdgAutoConfigurationTest.class.getResourceAsStream(
-                "/META-INF/additional-spring-configuration-metadata.json")) {
-            assertNotNull(input, "Additional Spring configuration metadata must be packaged with the starter");
-            mergeRdgProperties(input, metadata);
-        }
-        assertFalse(metadata.isEmpty(), "Spring configuration metadata must be packaged with the starter");
+        // Only the generated metadata is read: it is what an IDE and Spring Boot's tooling use, and the
+        // annotation processor has merged the hand-written additional metadata, with the defaults, into it.
+        assertFalse(metadata.isEmpty(), "Spring configuration metadata must be generated with the starter");
         return metadata;
     }
 
@@ -426,15 +468,9 @@ class RdgAutoConfigurationTest {
         for (JsonNode property : properties) {
             String name = property.path("name").asString();
             if (name.startsWith("rdg.")) {
-                metadata.merge(name, property, RdgAutoConfigurationTest::mergeMetadata);
+                assertNull(metadata.put(name, property), "one metadata entry for " + name);
             }
         }
-    }
-
-    private static JsonNode mergeMetadata(JsonNode generated, JsonNode additional) {
-        ObjectNode merged = (ObjectNode) generated.deepCopy();
-        merged.setAll((ObjectNode) additional);
-        return merged;
     }
 
     @Test

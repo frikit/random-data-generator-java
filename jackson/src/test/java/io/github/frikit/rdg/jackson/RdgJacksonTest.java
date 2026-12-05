@@ -56,6 +56,12 @@ class RdgJacksonTest {
     }
 
     @Test
+    @DisplayName("the module keeps its name, by which a mapper tells that it is registered")
+    void moduleName() {
+        assertEquals("random-data-generator-jackson", new RdgJacksonModule().getModuleName());
+    }
+
+    @Test
     @DisplayName("configure rejects null builder")
     void configureNull() {
         assertThrows(NullPointerException.class, () -> RdgJackson.configure((JsonMapper.Builder) null));

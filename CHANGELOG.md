@@ -61,6 +61,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   from the extension and none of whose invocations started, as when the factory throws, reports the class-scoped
   seed as well. `RdgExtension` now also implements `LifecycleMethodExecutionExceptionHandler` and
   `InvocationInterceptor`. The Javadoc of `RdgExtension` lists the four failures that JUnit shows to no extension.
+- The starter's startup failure for an invalid bound names the `rdg.*` properties and both values, and says which
+  value is a default: `rdg.min-string-length=25` alone now fails with "Invalid rdg.min-string-length=25 and
+  rdg.max-string-length=20 (the default, as the property is not set)" in front of the reason. Before, the message
+  was about a maximum that the configuration did not set and named no property. An invalid
+  `rdg.object-max-depth` or `rdg.object-null-probability` names its property in the same way.
 - `RdgJacksonModule` writes the JSON Schema of a `Schema` whole under every inclusion rule of the mapper. Before, a
   mapper with `JsonInclude.Include.NON_EMPTY` dropped the `{}` of a property without metadata, and one with
   `NON_NULL` or `NON_DEFAULT` dropped `null` and default members, while `required` still listed the property and

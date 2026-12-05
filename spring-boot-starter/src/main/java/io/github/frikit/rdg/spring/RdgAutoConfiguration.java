@@ -18,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -188,34 +190,74 @@ public class RdgAutoConfiguration {
         }
 
         if (properties.getObjectMaxDepth() != null) {
-            builder.objectMaxDepth(properties.getObjectMaxDepth());
+            value("rdg.object-max-depth", properties.getObjectMaxDepth(), builder::objectMaxDepth);
         }
 
         if (properties.getObjectNullProbability() != null) {
-            builder.objectNullProbability(properties.getObjectNullProbability());
+            value("rdg.object-null-probability", properties.getObjectNullProbability(), builder::objectNullProbability);
         }
 
         if (properties.getMinStringLength() != null || properties.getMaxStringLength() != null) {
-            int min = properties.getMinStringLength() != null
-                    ? properties.getMinStringLength()
-                    : defaults.getMinStringLength();
-            int max = properties.getMaxStringLength() != null
-                    ? properties.getMaxStringLength()
-                    : defaults.getMaxStringLength();
-            builder.stringLength(min, max);
+            bounds(
+                    "rdg.min-string-length",
+                    properties.getMinStringLength(),
+                    defaults.getMinStringLength(),
+                    "rdg.max-string-length",
+                    properties.getMaxStringLength(),
+                    defaults.getMaxStringLength(),
+                    builder::stringLength);
         }
 
         if (properties.getMinCollectionSize() != null || properties.getMaxCollectionSize() != null) {
-            int min = properties.getMinCollectionSize() != null
-                    ? properties.getMinCollectionSize()
-                    : defaults.getMinCollectionSize();
-            int max = properties.getMaxCollectionSize() != null
-                    ? properties.getMaxCollectionSize()
-                    : defaults.getMaxCollectionSize();
-            builder.collectionSize(min, max);
+            bounds(
+                    "rdg.min-collection-size",
+                    properties.getMinCollectionSize(),
+                    defaults.getMinCollectionSize(),
+                    "rdg.max-collection-size",
+                    properties.getMaxCollectionSize(),
+                    defaults.getMaxCollectionSize(),
+                    builder::collectionSize);
         }
 
         return builder.build();
+    }
+
+    /** Sets one value, and names its property where the builder rejects it. */
+    private static <T> void value(String property, T value, Consumer<T> setter) {
+        try {
+            setter.accept(value);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid " + property + "=" + value + ": " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Sets a pair of bounds of which at least one is configured, with the default for the other. Where the
+     * builder rejects the pair, the failure names both properties and both values and says which is a default,
+     * because a bound that is valid alone can conflict with the default of the bound that is not set.
+     */
+    private static void bounds(
+            String minProperty,
+            Integer min,
+            int defaultMin,
+            String maxProperty,
+            Integer max,
+            int defaultMax,
+            BiConsumer<Integer, Integer> setter) {
+        try {
+            setter.accept(min != null ? min : defaultMin, max != null ? max : defaultMax);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(
+                    "Invalid " + bound(minProperty, min, defaultMin) + " and " + bound(maxProperty, max, defaultMax)
+                            + ": " + e.getMessage(),
+                    e);
+        }
+    }
+
+    private static String bound(String property, Integer value, int defaultValue) {
+        return value != null
+                ? property + "=" + value
+                : property + "=" + defaultValue + " (the default, as the property is not set)";
     }
 
     private static GenerationRecipe parseRecipe(String value) {

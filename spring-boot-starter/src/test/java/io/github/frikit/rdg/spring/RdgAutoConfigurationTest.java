@@ -107,6 +107,55 @@ class RdgAutoConfigurationTest {
     }
 
     @Test
+    @DisplayName("a bound that conflicts with the default of the other bound names both properties and values")
+    void oneSidedBoundFailsWithThePropertiesAndBothValues() {
+        GeneratorConfig defaults = GeneratorConfig.defaults();
+        int aboveMaxLength = defaults.getMaxStringLength() + 5;
+        int aboveMaxSize = defaults.getMaxCollectionSize() + 1;
+
+        assertStartupFails(
+                "rdg.min-string-length=" + aboveMaxLength,
+                "Invalid rdg.min-string-length=" + aboveMaxLength + " and rdg.max-string-length="
+                        + defaults.getMaxStringLength() + " (the default, as the property is not set): ");
+        assertStartupFails(
+                "rdg.max-string-length=0",
+                "Invalid rdg.min-string-length=" + defaults.getMinStringLength()
+                        + " (the default, as the property is not set) and rdg.max-string-length=0: ");
+        assertStartupFails(
+                "rdg.min-collection-size=" + aboveMaxSize,
+                "Invalid rdg.min-collection-size=" + aboveMaxSize + " and rdg.max-collection-size="
+                        + defaults.getMaxCollectionSize() + " (the default, as the property is not set): ");
+        assertStartupFails(
+                "rdg.max-collection-size=-1",
+                "Invalid rdg.min-collection-size=" + defaults.getMinCollectionSize()
+                        + " (the default, as the property is not set) and rdg.max-collection-size=-1: ");
+    }
+
+    @Test
+    @DisplayName("an invalid value names its property")
+    void invalidValueFailsWithItsProperty() {
+        runner.withPropertyValues("rdg.min-string-length=9", "rdg.max-string-length=2")
+                .run(context -> {
+                    assertNotNull(context.getStartupFailure());
+                    assertTrue(
+                            rootMessage(context.getStartupFailure())
+                                    .contains("Invalid rdg.min-string-length=9 and rdg.max-string-length=2: "),
+                            rootMessage(context.getStartupFailure()));
+                });
+        assertStartupFails("rdg.object-null-probability=1.5", "Invalid rdg.object-null-probability=1.5: ");
+        assertStartupFails("rdg.object-max-depth=0", "Invalid rdg.object-max-depth=0: ");
+    }
+
+    private void assertStartupFails(String property, String message) {
+        runner.withPropertyValues(property).run(context -> {
+            assertNotNull(context.getStartupFailure(), property);
+            assertTrue(
+                    rootMessage(context.getStartupFailure()).contains(message),
+                    rootMessage(context.getStartupFailure()));
+        });
+    }
+
+    @Test
     @DisplayName("collection size bounds can be configured independently")
     void collectionSizeBoundsCanBeConfiguredIndependently() {
         GeneratorConfig defaults = GeneratorConfig.defaults();

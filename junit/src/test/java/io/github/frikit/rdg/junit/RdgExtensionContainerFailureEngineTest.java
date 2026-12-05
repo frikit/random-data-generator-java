@@ -14,6 +14,8 @@ import static org.junit.jupiter.api.DynamicContainer.dynamicContainer;
 import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
 import io.github.frikit.rdg.generator.RandomDataGenerator;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -37,6 +39,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.InvocationInterceptor;
 import org.junit.jupiter.api.extension.LifecycleMethodExecutionExceptionHandler;
+import org.junit.jupiter.api.extension.ReflectiveInvocationContext;
 import org.junit.jupiter.params.Parameter;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -270,6 +273,71 @@ class RdgExtensionContainerFailureEngineTest {
                 .containerEvents()
                 .assertStatistics(stats -> stats.aborted(1).failed(0));
         assertNothingReported(run);
+    }
+
+    @Test
+    void anAbortThatAnotherHandlerTurnsIntoAFailureIsReportedOnce() {
+        // JUnit calls the handler or interceptor that was registered first last, so the extension sees the abort
+        // before the other extension turns it into a failure of the class or of the @TestFactory method.
+        for (Class<?> fixture : List.of(PromotedAbortBeforeAllFixture.class, PromotedAbortAfterAllFixture.class)) {
+            VALUES.clear();
+            EngineTestSupport.Captured run = runClassFailure(fixture);
+
+            String seed = singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY);
+            assertTrue(
+                    run.stderr()
+                            .contains("method of '" + fixture.getSimpleName() + "' failed with class-scoped seed "
+                                    + seed + "."),
+                    run.stderr());
+            assertClassReplayRepeatsTheValues(fixture, run.stderr());
+        }
+
+        VALUES.clear();
+        EngineTestSupport.Captured constructor = runClassFailure(PromotedAbortPerClassConstructorFixture.class);
+        String constructorSeed = singleEntry(constructor.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(
+                constructor
+                        .stderr()
+                        .contains("the constructor of 'PromotedAbortPerClassConstructorFixture' failed with"
+                                + " class-scoped seed " + constructorSeed + "."),
+                constructor.stderr());
+
+        for (Class<?> fixture : List.of(
+                PromotedAbortTestFactoryBeforeEachFixture.class,
+                PromotedAbortTestFactoryAfterEachFixture.class,
+                PromotedAbortTestFactoryMethodFixture.class)) {
+            VALUES.clear();
+            EngineTestSupport.Captured run = runClassFailure(fixture);
+
+            String seed = singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY);
+            assertTrue(run.stderr().contains("random-data-generator: test 'generated"), run.stderr());
+            assertTrue(run.stderr().contains("' failed with seed " + seed + "."), run.stderr());
+            assertTestReplayRepeatsTheValues(fixture, run.stderr());
+        }
+    }
+
+    @Test
+    void anAbortThatStaysAnAbortReportsNothing() {
+        EngineTestSupport.Captured run =
+                EngineTestSupport.runCapturingStderr(AbortedTestFactoryBeforeEachFixture.class);
+
+        run.results()
+                .containerEvents()
+                .assertStatistics(stats -> stats.aborted(1).failed(0));
+        assertNothingReported(run);
+    }
+
+    @Test
+    void aClassThatFailsForAnotherReasonAfterAnAbortIsReportedWithoutNamingTheMethod() {
+        EngineTestSupport.Captured run = runClassFailure(AbortedBeforeAllThenFailingCallbackFixture.class);
+
+        String seed = singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(
+                run.stderr()
+                        .contains("random-data-generator: 'AbortedBeforeAllThenFailingCallbackFixture' failed with"
+                                + " class-scoped seed " + seed + "."),
+                run.stderr());
+        assertFalse(run.stderr().contains("method"), run.stderr());
     }
 
     @Test
@@ -1137,5 +1205,170 @@ class RdgExtensionContainerFailureEngineTest {
         Stream<DynamicNode> generated(RandomDataGenerator fake) {
             return Stream.of(dynamicTest("aborts", () -> Assumptions.abort("intentional fixture abort")));
         }
+    }
+
+    /** Turns an abort of a lifecycle method into a failure, as a handler that requires its setup does. */
+    static class Promoting implements LifecycleMethodExecutionExceptionHandler {
+
+        @Override
+        public void handleBeforeAllMethodExecutionException(ExtensionContext context, Throwable throwable) {
+            throw new AssertionError("required setup unavailable", throwable);
+        }
+
+        @Override
+        public void handleAfterAllMethodExecutionException(ExtensionContext context, Throwable throwable) {
+            throw new AssertionError("required setup unavailable", throwable);
+        }
+
+        @Override
+        public void handleBeforeEachMethodExecutionException(ExtensionContext context, Throwable throwable) {
+            throw new AssertionError("required setup unavailable", throwable);
+        }
+
+        @Override
+        public void handleAfterEachMethodExecutionException(ExtensionContext context, Throwable throwable) {
+            throw new AssertionError("required setup unavailable", throwable);
+        }
+    }
+
+    /** Turns an abort of a constructor or of a {@code @TestFactory} method into a failure. */
+    static class PromotingInterceptor implements InvocationInterceptor {
+
+        @Override
+        public <T> T interceptTestClassConstructor(
+                Invocation<T> invocation,
+                ReflectiveInvocationContext<Constructor<T>> invocationContext,
+                ExtensionContext extensionContext) {
+            try {
+                return invocation.proceed();
+            } catch (Throwable thrown) {
+                throw new AssertionError("required setup unavailable", thrown);
+            }
+        }
+
+        @Override
+        public <T> T interceptTestFactoryMethod(
+                Invocation<T> invocation,
+                ReflectiveInvocationContext<Method> invocationContext,
+                ExtensionContext extensionContext) {
+            try {
+                return invocation.proceed();
+            } catch (Throwable thrown) {
+                throw new AssertionError("required setup unavailable", thrown);
+            }
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({Promoting.class, RdgExtension.class})
+    static class PromotedAbortBeforeAllFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            Assumptions.abort("setup unavailable");
+        }
+
+        @Test
+        void never() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({Promoting.class, RdgExtension.class})
+    static class PromotedAbortAfterAllFixture {
+
+        @Test
+        void passes() {}
+
+        @AfterAll
+        static void tearDown(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            Assumptions.abort("teardown unavailable");
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({PromotingInterceptor.class, RdgExtension.class})
+    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+    static class PromotedAbortPerClassConstructorFixture {
+
+        PromotedAbortPerClassConstructorFixture(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            Assumptions.abort("setup unavailable");
+        }
+
+        @Test
+        void never() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({Promoting.class, RdgExtension.class})
+    static class PromotedAbortTestFactoryBeforeEachFixture {
+
+        @BeforeEach
+        void setUp(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            Assumptions.abort("setup unavailable");
+        }
+
+        @TestFactory
+        Stream<DynamicNode> generated() {
+            return Stream.of(dynamicTest("never", () -> {}));
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({Promoting.class, RdgExtension.class})
+    static class PromotedAbortTestFactoryAfterEachFixture {
+
+        @TestFactory
+        Stream<DynamicNode> generated() {
+            return Stream.of(dynamicTest("passes", () -> {}));
+        }
+
+        @AfterEach
+        void tearDown(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            Assumptions.abort("teardown unavailable");
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({PromotingInterceptor.class, RdgExtension.class})
+    static class PromotedAbortTestFactoryMethodFixture {
+
+        @TestFactory
+        Stream<DynamicNode> generated(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            return Assumptions.abort("factory unavailable");
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class AbortedTestFactoryBeforeEachFixture {
+
+        @BeforeEach
+        void setUp(RandomDataGenerator fake) {
+            Assumptions.abort("setup unavailable");
+        }
+
+        @TestFactory
+        Stream<DynamicNode> generated() {
+            return Stream.of(dynamicTest("never", () -> {}));
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({FailingAfterAll.class, RdgExtension.class})
+    static class AbortedBeforeAllThenFailingCallbackFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            Assumptions.abort("setup unavailable");
+        }
+
+        @Test
+        void never() {}
     }
 }

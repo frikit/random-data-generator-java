@@ -73,7 +73,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ended, so its report says `threw an exception with seed` and is also printed when the interceptor of an
   extension registered before `RdgExtension` consumes the exception. Everywhere else only a failure is reported:
   an exception that another
-  `LifecycleMethodExecutionExceptionHandler` consumes or turns into an abort prints nothing. The report names the
+  `LifecycleMethodExecutionExceptionHandler` consumes or turns into an abort prints nothing, and an abort that
+  another extension turns into a failure of the class or of the `@TestFactory` method is reported. The report names the
   method whose exception the class failed with; a class that fails with another exception after one of its
   methods threw is reported as `'<class>' failed with class-scoped seed <seed>`, without a method. `RdgExtension` now
   also implements `LifecycleMethodExecutionExceptionHandler` and `InvocationInterceptor`. The Javadoc of

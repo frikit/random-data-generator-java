@@ -34,6 +34,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.StringJoiner;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -220,13 +221,17 @@ import org.opentest4j.TestAbortedException;
  * and never how it ended, so the report of one says {@code threw an exception with seed} where the others say
  * {@code failed with seed}, and it is printed also in the one case where the test then passes: the
  * {@code InvocationInterceptor} of an extension that is registered before this one consumes the exception.
- * A dynamic test that is aborted reports nothing.
+ * A dynamic test that is aborted reports nothing, also when the interceptor of an extension registered before
+ * this one turns the abort into a failure.
  *
  * <p>An aborted method, such as one with a failed assumption, reports nothing,
  * and neither does an exception of a class-level method or of a {@code @BeforeEach} method that another
  * {@code LifecycleMethodExecutionExceptionHandler} consumes or turns into an abort: the extension reports
- * these when JUnit closes the class or the {@code @TestFactory} method, and only if that failed. The report
- * names the method whose exception the failure is or holds, as a cause or a suppressed exception. A class that
+ * these when JUnit closes the class or the {@code @TestFactory} method, and only if that failed. So an abort
+ * of a class-level method, a {@code PER_CLASS} constructor, a {@code @TestFactory} method or one of its
+ * lifecycle methods that another extension turns into a failure is reported as that failure. The report
+ * names the method whose exception the failure is or holds, as a cause or a suppressed exception; an abort
+ * names its method only as the failure or a cause of it. A class that
  * fails with another exception after one of its methods threw, for example in the callback of another
  * extension after a handler recovered from its {@code @BeforeAll} method, is reported as the class, as in
  * {@code 'OrderServiceTest' failed with class-scoped seed 42}, because nothing ties the failure to that
@@ -385,9 +390,10 @@ public final class RdgExtension
 
     /**
      * An exception that the extension saw, with the report to make if its context failed with it, and the
-     * report of the context alone, which names nothing that threw.
+     * report of the context alone, which names nothing that threw. Each report takes the exception that the
+     * context failed with.
      */
-    private record ObservedFailure(Throwable thrown, Runnable report, Runnable contextReport) {}
+    private record ObservedFailure(Throwable thrown, Consumer<Throwable> report, Consumer<Throwable> contextReport) {}
 
     /**
      * The exceptions that the extension saw at class level or in a {@code @TestFactory} method, kept in the
@@ -397,7 +403,9 @@ public final class RdgExtension
      * remained when it closes, and one report is made only for a failure that remained. It is the report of
      * the exception that the failure is or holds, as a cause or as a suppressed exception at any depth. A
      * failure that holds none of the exceptions seen cannot be put down to the code that threw them, so it is
-     * reported for the context, which took generated data and failed, and names no method.
+     * reported for the context, which took generated data and failed, and names no method. An abort is
+     * observed too: a handler can turn it into a failure, and only the outcome of the context says whether it
+     * failed.
      *
      * <p>JUnit closes a store value that is {@code AutoCloseable} unless
      * {@code junit.jupiter.extensions.store.close.autocloseable.enabled} is {@code false}, and then closes only
@@ -421,15 +429,19 @@ public final class RdgExtension
                     .ifPresent(outcome -> seenIn(outcome)
                             .map(ObservedFailure::report)
                             .orElse(seen.get(0).contextReport())
-                            .run());
+                            .accept(outcome));
         }
 
         /**
          * Finds the first exception seen among the failure, its causes and its suppressed exceptions, the
-         * failure itself first: JUnit adds a later exception of a context to the first as suppressed.
+         * failure itself first: JUnit adds a later exception of a context to the first as suppressed. An abort
+         * counts only as the failure or a cause of it, as when a handler wraps it in a failure: JUnit keeps an
+         * abort that a later failure follows as a suppressed exception of that failure, which the abort did not
+         * cause.
          */
         private Optional<ObservedFailure> seenIn(Throwable outcome) {
             Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            Set<Throwable> suppressed = Collections.newSetFromMap(new IdentityHashMap<>());
             Deque<Throwable> pending = new ArrayDeque<>();
             pending.add(outcome);
             while (!pending.isEmpty()) {
@@ -438,15 +450,22 @@ public final class RdgExtension
                 if (!visited.add(current)) {
                     continue;
                 }
+                boolean underSuppressed = suppressed.contains(current);
                 for (ObservedFailure failure : seen) {
-                    if (failure.thrown() == current) {
+                    if (failure.thrown() == current && !(underSuppressed && current instanceof TestAbortedException)) {
                         return Optional.of(failure);
                     }
                 }
                 if (current.getCause() != null) {
                     pending.add(current.getCause());
+                    if (underSuppressed) {
+                        suppressed.add(current.getCause());
+                    }
                 }
-                pending.addAll(Arrays.asList(current.getSuppressed()));
+                for (Throwable added : current.getSuppressed()) {
+                    pending.add(added);
+                    suppressed.add(added);
+                }
             }
             return Optional.empty();
         }
@@ -874,14 +893,16 @@ public final class RdgExtension
 
     private static void reportTestFactoryFailure(ExtensionContext context, Throwable thrown) {
         if (isTestFactory(context)) {
-            // The report names the @TestFactory method, which is the context, whatever threw.
-            Runnable report = () -> reportTestFailure(context, context, thrown);
+            // The report names the @TestFactory method, which is the context, whatever threw, and is made for the
+            // failure of the context, which is no abort, also when the exception seen here was one.
+            Consumer<Throwable> report = outcome -> reportTestFailure(context, context, outcome);
             observe(context, thrown, report, report);
         }
     }
 
     /** Keeps the reports of an exception until JUnit closes its context: see {@link ObservedFailures}. */
-    private static void observe(ExtensionContext context, Throwable thrown, Runnable report, Runnable contextReport) {
+    private static void observe(
+            ExtensionContext context, Throwable thrown, Consumer<Throwable> report, Consumer<Throwable> contextReport) {
         context.getStore(NAMESPACE)
                 .computeIfAbsent(
                         new FailureKey(context.getUniqueId()),
@@ -938,14 +959,15 @@ public final class RdgExtension
     private static void reportClassFailure(ExtensionContext context, Throwable thrown, String what) {
         ExtensionContext scope = scopeContext(context);
         SeedInfo info = ownSeedInfo(scope);
-        if (info == null || thrown instanceof TestAbortedException) {
+        if (info == null) {
             return;
         }
+        // An abort is kept as well: whether the class failed is decided when it closes.
         observe(
                 context,
                 thrown,
-                () -> reportClassFailure(context, scope, info, what + " of "),
-                () -> reportClassFailure(context, scope, info, ""));
+                outcome -> reportClassFailure(context, scope, info, what + " of "),
+                outcome -> reportClassFailure(context, scope, info, ""));
     }
 
     /**

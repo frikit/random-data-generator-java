@@ -147,6 +147,58 @@ class RdgExtensionPastedReplayEngineTest {
     }
 
     @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aPastedCommandClearsAnEnvironmentSeedThatAConfiguredSeedShadows() throws Exception {
+        EnvironmentFixture.VALUES.clear();
+        EnvironmentFixture.environment = Map.of("RDG_JUNIT_SEED", "22");
+        EngineTestSupport.Captured first =
+                EngineTestSupport.runCapturingStderr(EnvironmentFixture.class, Map.of("rdg.junit.seed", "11"));
+        first.results().testEvents().assertStatistics(stats -> stats.failed(1));
+        List<Integer> failing = List.copyOf(EnvironmentFixture.VALUES);
+        assertTrue(first.stderr().contains("this run took its seed from rdg.junit.seed"), first.stderr());
+        Matcher gradle = GRADLE_LINE.matcher(first.stderr());
+        assertTrue(gradle.find(), first.stderr());
+        Matcher maven = MAVEN_LINE.matcher(first.stderr());
+        assertTrue(maven.find(), first.stderr());
+        assertTrue(maven.group(1).startsWith("env -u RDG_JUNIT_SEED mvn test "), maven.group(1));
+
+        // The reader removed rdg.junit.seed, as the output says; the variable is still in the shell.
+        Pasted pasted = paste(gradle.group(1), Map.of("RDG_JUNIT_SEED", "22"));
+
+        assertEquals(
+                List.of("RDG_JUNIT_CLASS_RECIPE", "RDG_JUNIT_RECIPE"),
+                pasted.environment().keySet().stream().sorted().toList(),
+                "the command clears the seed of the environment, which the configured seed shadowed");
+        EnvironmentFixture.VALUES.clear();
+        EnvironmentFixture.environment = pasted.environment();
+        EngineTestSupport.run(EnvironmentFixture.class).testEvents().assertStatistics(stats -> stats.failed(1));
+        assertEquals(failing, List.copyOf(EnvironmentFixture.VALUES));
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void aPastedCommandOfAnAnnotatedTestClearsTheEnvironmentSeedThatOverrodeIt() throws Exception {
+        AnnotatedEnvironmentFixture.VALUES.clear();
+        AnnotatedEnvironmentFixture.environment = Map.of("RDG_JUNIT_SEED", "22");
+        EngineTestSupport.Captured first = EngineTestSupport.runCapturingStderr(AnnotatedEnvironmentFixture.class);
+        first.results().testEvents().assertStatistics(stats -> stats.failed(1));
+        List<Integer> failing = List.copyOf(AnnotatedEnvironmentFixture.VALUES);
+        Matcher gradle = GRADLE_LINE.matcher(first.stderr());
+        assertTrue(gradle.find(), first.stderr());
+
+        Pasted pasted = paste(gradle.group(1), Map.of("RDG_JUNIT_SEED", "22"));
+
+        assertEquals(
+                List.of("RDG_JUNIT_RECIPE"), List.copyOf(pasted.environment().keySet()));
+        AnnotatedEnvironmentFixture.VALUES.clear();
+        AnnotatedEnvironmentFixture.environment = pasted.environment();
+        EngineTestSupport.run(AnnotatedEnvironmentFixture.class)
+                .testEvents()
+                .assertStatistics(stats -> stats.failed(1));
+        assertEquals(failing, List.copyOf(AnnotatedEnvironmentFixture.VALUES));
+    }
+
+    @Test
     void theFailureOutputNamesTheShellsOfItsCommands() {
         EngineTestSupport.Captured unpinned = failWithEnvironment(Map.of());
 
@@ -220,6 +272,23 @@ class RdgExtensionPastedReplayEngineTest {
         }
 
         @Test
+        void boom(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            fail("intentional fixture failure");
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionPastedReplayEngineTest")
+    static class AnnotatedEnvironmentFixture {
+
+        static final List<Integer> VALUES = new CopyOnWriteArrayList<>();
+        static volatile Map<String, String> environment = Map.of();
+
+        @RegisterExtension
+        static final RdgExtension EXTENSION = new RdgExtension(name -> environment.get(name));
+
+        @Test
+        @RdgSeed(5L)
         void boom(RandomDataGenerator fake) {
             VALUES.add(draw(fake));
             fail("intentional fixture failure");

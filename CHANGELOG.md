@@ -89,11 +89,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   JUnit. Before, such a test failed with "Discovered multiple competing ParameterResolvers". The parameters beside
   them still come from the extension, so a test can take the application's `@Autowired GeneratorConfig` and its own
   seeded `RandomDataGenerator`.
-- A printed replay command replays the failing run where it is pasted, also when that run took its seed from
+- A printed replay command replays the failing run where it is pasted, also when the environment of that run has
   `RDG_JUNIT_SEED`: the Gradle and the Maven command then start with `env -u RDG_JUNIT_SEED`. Before, the recipe
   that the command set beside that seed was a configuration error. A run that took its seed from the
-  `rdg.junit.seed` setting, which no command line can remove, names that setting as the one to remove. The failure
-  output now also says that its commands are written for `sh`, `bash` and `zsh`.
+  `rdg.junit.seed` setting, which no command line can remove, names that setting as the one to remove, and its
+  commands clear an `RDG_JUNIT_SEED` that the setting took precedence over. The failure output now also says that
+  its commands are written for `sh`, `bash` and `zsh`.
 - The JUnit extension's failure line writes the seed in ASCII digits under every default locale. Under a locale
   with other digits, such as `ar-EG`, it printed `@RdgSeed(٤٢L)`, which is not a Java literal.
 - A change to the starter's `additional-spring-configuration-metadata.json` now recompiles the module, so the

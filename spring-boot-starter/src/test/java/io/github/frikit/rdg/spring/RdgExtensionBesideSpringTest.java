@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -53,6 +55,14 @@ class RdgExtensionBesideSpringTest {
 
     private static void assertOwn(GeneratorConfig config) {
         assertEquals(EXTENSION_SEED, config.getSeed().orElseThrow(), "the extension gives its own configuration");
+    }
+
+    /** Sets Spring's default autowire mode for the whole JVM and returns what puts back the value before it. */
+    private static Runnable setAutowireMode(String mode) {
+        String previous = System.setProperty(AUTOWIRE_MODE_PROPERTY, mode);
+        return previous == null
+                ? () -> System.clearProperty(AUTOWIRE_MODE_PROPERTY)
+                : () -> System.setProperty(AUTOWIRE_MODE_PROPERTY, previous);
     }
 
     @RdgTest
@@ -301,17 +311,24 @@ class RdgExtensionBesideSpringTest {
         }
     }
 
-    /** Spring's default for every test class of the JVM, set for the classes below only. */
+    /**
+     * Spring's default for every test class of the JVM, set for the classes below only: each puts back the value
+     * that it found, and holds JUnit's lock on the system properties, so that no test that runs in parallel sees
+     * the value in between.
+     */
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
     abstract static class AutowiringByDefault {
+
+        private static Runnable restore = () -> {};
 
         @BeforeAll
         static void autowireEveryConstructor() {
-            System.setProperty(AUTOWIRE_MODE_PROPERTY, "all");
+            restore = setAutowireMode("all");
         }
 
         @AfterAll
-        static void restore() {
-            System.clearProperty(AUTOWIRE_MODE_PROPERTY);
+        static void putBackWhatWasFound() {
+            restore.run();
         }
     }
 
@@ -333,6 +350,38 @@ class RdgExtensionBesideSpringTest {
         @Test
         void aSpringTestGetsTheBeanWhenSpringAutowiresConstructorsByDefault() {
             assertBean(bean);
+        }
+    }
+
+    /**
+     * The classes that set Spring's default change a property of the whole JVM. This one sets a value of its own
+     * around such a class and expects to find it again, as a build that sets the property for every test would.
+     */
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    static class RestoredAutowireModeTest {
+
+        private static final String FOUND = "annotated";
+        private static Runnable restore = () -> {};
+
+        @BeforeAll
+        static void setAValueToFind() {
+            restore = setAutowireMode(FOUND);
+        }
+
+        @AfterAll
+        static void theClassInsideGaveTheValueBack() {
+            String left = System.getProperty(AUTOWIRE_MODE_PROPERTY);
+            restore.run();
+            assertEquals(FOUND, left, "a class that sets Spring's default leaves the value that it found");
+        }
+
+        @Nested
+        class Inside extends AutowiringByDefault {
+
+            @Test
+            void springsDefaultIsSetWhileTheClassRuns() {
+                assertEquals("all", System.getProperty(AUTOWIRE_MODE_PROPERTY));
+            }
         }
     }
 

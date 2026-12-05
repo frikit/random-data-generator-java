@@ -24,6 +24,7 @@ import java.nio.CharBuffer;
 import java.nio.charset.CharsetEncoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -213,6 +214,25 @@ class RdgJacksonTest {
                             .path("payload"),
                     "inclusion " + inclusion);
         }
+    }
+
+    @Test
+    @DisplayName("a path inside a schema array is written as the mapper writes a path")
+    void schemaSerializationKeepsAPathOneValue() {
+        // A path is an Iterable of its own names, and the one name of a short path is that path again.
+        Path path = Path.of("rows.json");
+        Map<String, SchemaValueProvider> fields = new LinkedHashMap<>();
+        fields.put("file", SchemaValueProvider.withJsonSchema(ctx -> "rows.json", Map.of("examples", new Object[] {path
+        })));
+        JsonMapper mapper = RdgJackson.newJsonMapper();
+
+        assertEquals(
+                mapper.valueToTree(path),
+                mapper.valueToTree(new Schema(fields))
+                        .path("properties")
+                        .path("file")
+                        .path("examples")
+                        .path(0));
     }
 
     @Test

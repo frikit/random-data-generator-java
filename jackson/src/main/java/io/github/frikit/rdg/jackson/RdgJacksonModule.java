@@ -6,6 +6,7 @@
 package io.github.frikit.rdg.jackson;
 
 import io.github.frikit.rdg.generator.schema.Schema;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.TreeMap;
@@ -68,8 +69,8 @@ public final class RdgJacksonModule extends SimpleModule {
          * reaches the mapper: a {@code Map} is an object, and an {@code Iterable} and an array of objects are
          * arrays, as they are for core. Core copies the maps and the iterables of a provider's metadata and
          * keeps an array as it is, with every kind of collection that it holds. The mapper writes the values
-         * that hold no other value, which includes an array of primitives, and a Jackson tree, which writes
-         * itself under no inclusion rule.
+         * that hold no other value, which includes an array of primitives and a {@code Path}, and a Jackson
+         * tree, which writes itself under no inclusion rule.
          */
         private static void write(@Nullable Object node, JsonGenerator gen, SerializationContext ctxt) {
             if (node instanceof Map<?, ?> object) {
@@ -82,8 +83,9 @@ public final class RdgJacksonModule extends SimpleModule {
                     write(member.getValue(), gen, ctxt);
                 }
                 gen.writeEndObject();
-            } else if (node instanceof JacksonSerializable) {
-                // A Jackson tree is iterable and is not a list of its members: it writes itself, whole.
+            } else if (node instanceof JacksonSerializable || node instanceof Path) {
+                // Both are iterable and neither is a list of its members: a Jackson tree writes itself, whole,
+                // and a path, which iterates over its own names without end, is one string for the mapper.
                 ctxt.writeValue(gen, node);
             } else if (node instanceof Iterable<?> array) {
                 gen.writeStartArray();

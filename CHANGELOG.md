@@ -42,6 +42,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A kRandom recipe (format `krandom-recipe`) in `rdg.recipe`, `rdg.junit.recipe` or `rdg.junit.class-recipe` is a
   configuration error with core's message, which says it replays only with the kRandom release that wrote it.
 
+- The Javadoc of the starter's `providerHub` bean and the README say that every `ProviderHub.get(...)` call creates a
+  new provider that restarts the seeded sequence, so with `rdg.seed` set a lookup per value returns the same value
+  every time, and that a provider kept in a field gives the sequence of the seed. The behaviour is unchanged.
+
 ### Removed
 
 - **Breaking, before 1.0.0:** the Spring Boot properties `krandom.advancing-convenience-streams`,

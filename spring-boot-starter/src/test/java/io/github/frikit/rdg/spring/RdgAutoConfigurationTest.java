@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.frikit.rdg.generator.Generator;
 import io.github.frikit.rdg.generator.GeneratorConfig;
 import io.github.frikit.rdg.generator.provider.ProviderHub;
 import java.io.IOException;
@@ -19,6 +20,7 @@ import java.io.InputStream;
 import java.net.URL;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -57,6 +59,26 @@ class RdgAutoConfigurationTest {
             GeneratorConfig config2 = GeneratorConfig.builder().seed(42L).build();
             long second = config2.createRandom().nextLong();
             assertEquals(first, second);
+        });
+    }
+
+    @Test
+    @DisplayName("a seeded provider hub restarts the sequence on every lookup; a kept generator continues it")
+    void seededProviderHubRestartsOnEveryLookup() {
+        runner.withPropertyValues("rdg.seed=42").run(context -> {
+            ProviderHub hub = context.getBean(ProviderHub.class);
+
+            Object first = hub.get("person.email", Generator.class).generate();
+            assertEquals(first, hub.get("person.email", Generator.class).generate());
+            assertEquals(first, hub.get("person.email", Generator.class).generate());
+
+            Generator<?> kept = hub.get("person.email", Generator.class);
+            Set<Object> values = new HashSet<>();
+            for (int i = 0; i < 5; i++) {
+                values.add(kept.generate());
+            }
+            assertTrue(values.contains(first));
+            assertTrue(values.size() > 1, "a generator that is kept gives the sequence of the seed: " + values);
         });
     }
 

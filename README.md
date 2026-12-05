@@ -134,6 +134,18 @@ Every property is optional. `rdg.recipe` replays a recorded generation recipe an
 properties. Inject `GeneratorConfig`, `ProviderHub` or `RdgObjectFakerFactory`; `@RdgTest` starts a test context that
 holds only these beans.
 
+With `rdg.seed` set, every `ProviderHub.get(...)` call creates a new provider that restarts the seeded sequence, so
+`providers.get("person.email", Generator.class).generate()` returns the same value on every call. Look the provider
+up once and keep it in a field:
+
+```java
+private final Generator<?> emails = providers.get("person.email", Generator.class);
+
+String email() {
+    return emails.generate().toString();
+}
+```
+
 ## Build and verify locally
 
 Ensure `java -version` reports Java 21+ before running the local checks.

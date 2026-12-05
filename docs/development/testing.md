@@ -50,6 +50,7 @@ each failure against core's changelog:
 | Scopes | `RdgExtensionScopeEngineTest` | You touch class-level methods, constructors or sessions. |
 | Failures outside a test | `RdgExtensionContainerFailureEngineTest` | You touch a callback that reports a failure which JUnit gives to a container or a dynamic test: each is reported once, and its printed command replays it. |
 | Replay commands | `RdgExtensionReplayEngineTest`, `JunitReplayExampleTest` | You touch the printed commands or the `rdg.junit.*` settings. |
+| Parameters of other resolvers | `RdgExtensionParameterOwnershipEngineTest` | You touch `supportsParameter`. The annotations under `junit/src/test/java/org/springframework` and `jakarta` are stand-ins with Spring's names, because the module has no Spring dependency. |
 | Pasted replay commands | `RdgExtensionPastedReplayEngineTest` | You touch the text of a printed command: the test runs the line through `/bin/sh` and replays with the environment and arguments that the command received. |
 | Context runner | `RdgAutoConfigurationTest`, `RdgRecipeExclusivityTest` | You add or change a property; `ApplicationContextRunner` also shows startup failures. |
 | Full context and slice | `RdgFullContextTest`, `RdgTestSliceTest`, `RdgTestImportTest` | You touch the beans or `@RdgTest`. |

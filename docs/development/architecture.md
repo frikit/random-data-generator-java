@@ -39,6 +39,9 @@ Until core is on Maven Central, the core jar comes from Maven local: `scripts/in
 - **`RdgExtension`** implements `BeforeEachCallback`, `ParameterResolver`, `TestWatcher`,
   `LifecycleMethodExecutionExceptionHandler` and `InvocationInterceptor`. It resolves parameters of type
   `RandomDataGenerator`, `GeneratorConfig` and `GeneratorConfig.Builder`, all seeded with the test's seed.
+  `supportsParameter` declines a parameter of those types that Spring injects or that takes an argument of a
+  parameterized test or class, because JUnit fails a parameter that two resolvers support. It finds Spring's
+  annotations and JUnit's `ParameterInfo` by name, so the module depends on neither.
 - **`@RdgSeed`** pins a numeric or a text seed on a method or a class, and is meta-annotated with
   `@ExtendWith(RdgExtension.class)`, so it registers the extension on its own.
 

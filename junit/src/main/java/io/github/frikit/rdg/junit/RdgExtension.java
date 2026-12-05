@@ -8,17 +8,23 @@ package io.github.frikit.rdg.junit;
 import io.github.frikit.rdg.generator.GenerationRecipe;
 import io.github.frikit.rdg.generator.GeneratorConfig;
 import io.github.frikit.rdg.generator.RandomDataGenerator;
+import java.lang.annotation.Annotation;
+import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.lang.reflect.Parameter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Random;
+import java.util.Set;
 import java.util.StringJoiner;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -35,6 +41,7 @@ import org.junit.jupiter.api.extension.ParameterResolver;
 import org.junit.jupiter.api.extension.ReflectiveInvocationContext;
 import org.junit.jupiter.api.extension.TestWatcher;
 import org.junit.platform.commons.support.AnnotationSupport;
+import org.junit.platform.commons.support.ReflectionSupport;
 import org.opentest4j.TestAbortedException;
 
 /**
@@ -45,6 +52,21 @@ import org.opentest4j.TestAbortedException;
  * random per-test seed when unpinned. The seed is injectable as a {@link RandomDataGenerator} session, a
  * {@link GeneratorConfig} or a {@link GeneratorConfig.Builder} test parameter, all pre-seeded with
  * the test's seed.
+ *
+ * <p><b>Parameters.</b> The extension resolves a parameter of one of those three types unless Spring or
+ * JUnit supplies it, because JUnit fails a parameter that two resolvers support. It leaves to Spring a
+ * parameter that carries {@code @Autowired}, {@code @Qualifier} or {@code @Value}, directly or on a composed
+ * annotation, and every parameter of a test class constructor that carries {@code @Autowired} or
+ * {@code @Inject} or whose class, or a class that encloses it, is under
+ * {@code @TestConstructor(autowireMode = ALL)}. It leaves to JUnit a parameter that takes an argument of a
+ * {@code @ParameterizedTest} or of the constructor of a {@code @ParameterizedClass}, and one that carries
+ * {@code @AggregateWith}. The parameters beside those still come from the extension, so a test can take an
+ * application's {@code @Autowired GeneratorConfig} and its own seeded {@code RandomDataGenerator}. Two cases
+ * are out of the extension's sight and still fail as a parameter of two resolvers: a constructor that Spring
+ * autowires because of the global {@code spring.test.constructor.autowire.mode=all} setting, and a
+ * {@code @BeforeParameterizedClassInvocation} or {@code @AfterParameterizedClassInvocation} method that
+ * takes an argument of its parameterized class of one of the three types. Annotate that constructor with
+ * {@code @Autowired}, and read that argument from the field or the constructor of the class instead.
  *
  * <p><b>Scopes.</b> Test-method parameters and test-class constructor parameters (under the
  * default {@code PER_METHOD} lifecycle) share the test method's configuration. Parameters of
@@ -203,6 +225,25 @@ public final class RdgExtension
     private static final String REDACT_INVOCATION_NAMES_ENVIRONMENT = "RDG_JUNIT_REDACT_INVOCATION_NAMES";
     private static final String CLASS_SCOPED_PARAMETERS =
             "(@BeforeAll/@AfterAll, PER_CLASS constructor and @MethodSource factory parameters)";
+    /** The annotations with which Spring injects one parameter. */
+    private static final Set<String> SPRING_PARAMETER_ANNOTATIONS = Set.of(
+            "org.springframework.beans.factory.annotation.Autowired",
+            "org.springframework.beans.factory.annotation.Qualifier",
+            "org.springframework.beans.factory.annotation.Value");
+    /** The annotations with which Spring injects every parameter of a test class constructor. */
+    private static final Set<String> SPRING_CONSTRUCTOR_ANNOTATIONS =
+            Set.of("org.springframework.beans.factory.annotation.Autowired", "jakarta.inject.Inject");
+    /** The annotation whose {@code autowireMode} tells Spring to inject every test class constructor. */
+    private static final Set<String> SPRING_TEST_CONSTRUCTOR =
+            Set.of("org.springframework.test.context.TestConstructor");
+
+    /** JUnit's record of the parameters and the arguments of one parameterized invocation. */
+    private static final String PARAMETER_INFO = "org.junit.jupiter.params.ParameterInfo";
+
+    private static final String PARAMETER_DECLARATION = "org.junit.jupiter.params.support.ParameterDeclaration";
+    /** The annotation with which JUnit builds one parameter from the arguments of a parameterized invocation. */
+    private static final String AGGREGATE_WITH = "org.junit.jupiter.params.aggregator.AggregateWith";
+
     /**
      * Starts a replay command without {@code RDG_JUNIT_SEED}: {@code env -u} removes a variable from the
      * environment of the command it runs, in GNU, BSD, macOS and BusyBox alike.
@@ -340,9 +381,129 @@ public final class RdgExtension
     @Override
     public boolean supportsParameter(ParameterContext parameterContext, ExtensionContext extensionContext) {
         Class<?> type = parameterContext.getParameter().getType();
-        return type == RandomDataGenerator.class
-                || type == GeneratorConfig.class
-                || type == GeneratorConfig.Builder.class;
+        return (type == RandomDataGenerator.class
+                        || type == GeneratorConfig.class
+                        || type == GeneratorConfig.Builder.class)
+                && !injectedBySpring(parameterContext)
+                && !suppliedByArguments(parameterContext.getParameter(), extensionContext);
+    }
+
+    /**
+     * Whether JUnit supplies this parameter from the arguments of a parameterized test or class, so that it is
+     * not this extension's: JUnit fails a parameter that two resolvers support. JUnit supplies a parameter of a
+     * {@code @ParameterizedTest} method or of the constructor of a {@code @ParameterizedClass} whose index is
+     * below the number of arguments of the invocation, and one that carries {@code @AggregateWith}. The
+     * invocation's {@code ParameterInfo} holds both; it is read by name, because this module does not depend
+     * on {@code junit-jupiter-params}, and a test run without that module has no such parameter.
+     */
+    private static boolean suppliedByArguments(Parameter parameter, ExtensionContext extensionContext) {
+        return annotation(parameter, Set.of(AGGREGATE_WITH)).isPresent()
+                || ReflectionSupport.tryToLoadClass(PARAMETER_INFO)
+                        .toOptional()
+                        .filter(infoType -> suppliedByArguments(infoType, parameter, extensionContext))
+                        .isPresent();
+    }
+
+    private static boolean suppliedByArguments(Class<?> infoType, Parameter parameter, ExtensionContext context) {
+        Method get = method(infoType, "get", ExtensionContext.class);
+        Method getDeclarations = method(infoType, "getDeclarations");
+        Method getAll = method(getDeclarations.getReturnType(), "getAll");
+        Method getArguments = method(infoType, "getArguments");
+        Method size = method(getArguments.getReturnType(), "size");
+        Class<?> declarationType = ReflectionSupport.tryToLoadClass(PARAMETER_DECLARATION)
+                .toOptional()
+                .orElseThrow();
+        Method getAnnotatedElement = method(declarationType, "getAnnotatedElement");
+        Method getParameterIndex = method(declarationType, "getParameterIndex");
+        // A parameterized test in a parameterized class has two records: its own, and its class's in a parent.
+        for (Optional<ExtensionContext> current = Optional.of(context);
+                current.isPresent();
+                current = current.get().getParent()) {
+            Object info = ReflectionSupport.invokeMethod(get, null, current.get());
+            if (info == null) {
+                continue;
+            }
+            int arguments = (Integer) invoke(size, invoke(getArguments, info));
+            for (Object declaration : (List<?>) invoke(getAll, invoke(getDeclarations, info))) {
+                if (parameter.equals(invoke(getAnnotatedElement, declaration))
+                        && (Integer) invoke(getParameterIndex, declaration) < arguments) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static Method method(Class<?> type, String name, Class<?>... parameterTypes) {
+        return ReflectionSupport.findMethod(type, name, parameterTypes).orElseThrow();
+    }
+
+    private static Object invoke(Method method, Object target) {
+        return Objects.requireNonNull(ReflectionSupport.invokeMethod(method, target));
+    }
+
+    /**
+     * Whether Spring's {@code SpringExtension} supports this parameter, so that it is not this extension's:
+     * JUnit fails a parameter that two resolvers support. Spring injects a parameter that carries
+     * {@code @Autowired}, {@code @Qualifier} or {@code @Value}, and every parameter of a test class
+     * constructor that carries {@code @Autowired} or {@code @Inject}, or whose class, or a class that
+     * encloses it, is under {@code @TestConstructor(autowireMode = ALL)}. The annotations are found by name,
+     * directly or on a composed annotation, because this module does not depend on Spring.
+     */
+    private static boolean injectedBySpring(ParameterContext parameterContext) {
+        if (annotation(parameterContext.getParameter(), SPRING_PARAMETER_ANNOTATIONS)
+                .isPresent()) {
+            return true;
+        }
+        if (!(parameterContext.getDeclaringExecutable() instanceof Constructor<?> constructor)) {
+            return false;
+        }
+        if (annotation(constructor, SPRING_CONSTRUCTOR_ANNOTATIONS).isPresent()) {
+            return true;
+        }
+        for (@Nullable Class<?> testClass = constructor.getDeclaringClass();
+                testClass != null;
+                testClass = testClass.getEnclosingClass()) {
+            Optional<Annotation> testConstructor = annotation(testClass, SPRING_TEST_CONSTRUCTOR);
+            if (testConstructor.isPresent()) {
+                return autowiresAll(testConstructor.get());
+            }
+        }
+        return false;
+    }
+
+    /** Whether a {@code @TestConstructor} has the {@code autowireMode} {@code ALL}, read without its type. */
+    private static boolean autowiresAll(Annotation testConstructor) {
+        return ReflectionSupport.findMethod(testConstructor.annotationType(), "autowireMode")
+                .map(mode -> ReflectionSupport.invokeMethod(mode, testConstructor))
+                .filter(mode -> "ALL".equals(mode.toString()))
+                .isPresent();
+    }
+
+    /**
+     * Finds the annotation of one of these type names on an element, or on an annotation that the element
+     * carries, as composed annotations do.
+     */
+    private static Optional<Annotation> annotation(AnnotatedElement element, Set<String> typeNames) {
+        return annotation(element, typeNames, new HashSet<>());
+    }
+
+    private static Optional<Annotation> annotation(
+            AnnotatedElement element, Set<String> typeNames, Set<Class<?>> visited) {
+        for (Annotation candidate : element.getAnnotations()) {
+            Class<? extends Annotation> type = candidate.annotationType();
+            if (typeNames.contains(type.getName())) {
+                return Optional.of(candidate);
+            }
+            // An annotation type can carry itself, as @Documented does.
+            if (visited.add(type)) {
+                Optional<Annotation> composed = annotation(type, typeNames, visited);
+                if (composed.isPresent()) {
+                    return composed;
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     @Override

@@ -61,6 +61,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   from the extension and none of whose invocations started, as when the factory throws, reports the class-scoped
   seed as well. `RdgExtension` now also implements `LifecycleMethodExecutionExceptionHandler` and
   `InvocationInterceptor`. The Javadoc of `RdgExtension` lists the four failures that JUnit shows to no extension.
+- `RdgExtension` resolves only the parameters that are its own. A `RandomDataGenerator`, `GeneratorConfig` or
+  `GeneratorConfig.Builder` parameter that Spring injects (`@Autowired`, `@Qualifier` or `@Value` on the parameter,
+  `@Autowired` or `@Inject` on the test class constructor, or `@TestConstructor(autowireMode = ALL)` on the class) or
+  that takes an argument of a `@ParameterizedTest` or of a `@ParameterizedClass` constructor is left to Spring or to
+  JUnit. Before, such a test failed with "Discovered multiple competing ParameterResolvers". The parameters beside
+  them still come from the extension, so a test can take the application's `@Autowired GeneratorConfig` and its own
+  seeded `RandomDataGenerator`.
 - A printed replay command replays the failing run where it is pasted, also when that run took its seed from
   `RDG_JUNIT_SEED`: the Gradle and the Maven command then start with `env -u RDG_JUNIT_SEED`. Before, the recipe
   that the command set beside that seed was a configuration error. A run that took its seed from the

@@ -333,6 +333,28 @@ class RdgExtensionContainerFailureEngineTest {
     }
 
     @Test
+    void aFailureIsReportedOnceWhetherOrNotJUnitClosesAutoCloseableStoreValues() {
+        for (String enabled : List.of("true", "false")) {
+            Map<String, String> setting = Map.of("junit.jupiter.extensions.store.close.autocloseable.enabled", enabled);
+
+            EngineTestSupport.Captured classLevel = runClassFailure(BeforeAllFailingFixture.class, setting);
+            singleEntry(classLevel.results(), RdgExtension.REPORT_ENTRY_KEY);
+            assertTrue(
+                    classLevel.stderr().contains("a @BeforeAll method of 'BeforeAllFailingFixture' failed with"),
+                    "with the setting " + enabled + ": " + classLevel.stderr());
+
+            EngineTestSupport.Captured factory = runClassFailure(TestFactoryMethodFailingFixture.class, setting);
+            singleEntry(factory.results(), RdgExtension.REPORT_ENTRY_KEY);
+            assertTrue(
+                    factory.stderr().contains("test 'generated(RandomDataGenerator)' failed with seed "),
+                    "with the setting " + enabled + ": " + factory.stderr());
+
+            VALUES.clear();
+            assertNothingReported(EngineTestSupport.runCapturingStderr(ConsumedAfterBeforeAllFixture.class, setting));
+        }
+    }
+
+    @Test
     void anInvocationThatFailsInItsConstructorAfterItsFactoryRanReportsNothing() {
         EngineTestSupport.Captured run =
                 EngineTestSupport.runCapturingStderr(FactoryThenConstructorFailingFixture.class);

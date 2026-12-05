@@ -369,8 +369,14 @@ public final class RdgExtension
      * the exception that the failure is or holds, as a cause or as a suppressed exception at any depth. A
      * failure that holds none of the exceptions seen cannot be put down to the code that threw them, so it is
      * reported for the context, which took generated data and failed, and names no method.
+     *
+     * <p>JUnit closes a store value that is {@code AutoCloseable} unless
+     * {@code junit.jupiter.extensions.store.close.autocloseable.enabled} is {@code false}, and then closes only
+     * its older, deprecated {@code CloseableResource}. The value is both, so that the report does not depend on
+     * that setting, and JUnit closes it once in either case.
      */
-    private static final class ObservedFailures implements AutoCloseable {
+    @SuppressWarnings("deprecation")
+    private static final class ObservedFailures implements AutoCloseable, ExtensionContext.Store.CloseableResource {
 
         private final ExtensionContext context;
         private final List<ObservedFailure> seen = new CopyOnWriteArrayList<>();

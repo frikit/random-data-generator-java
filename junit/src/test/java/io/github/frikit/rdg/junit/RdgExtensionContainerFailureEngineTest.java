@@ -32,6 +32,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.LifecycleMethodExecutionExceptionHandler;
 import org.junit.jupiter.params.Parameter;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -43,8 +45,10 @@ import org.junit.platform.testkit.engine.EngineExecutionResults;
  * Verifies that a failure which JUnit reports for a container or for a dynamic test, and so never passes to
  * {@code TestWatcher}, still reports the seed that produced its data, once, with replay commands that give the
  * failing code the same values again: a {@code @BeforeAll} or {@code @AfterAll} method, a {@code PER_CLASS}
- * constructor, a {@code @MethodSource} factory, a {@code @TestFactory} method with its lifecycle methods, and a
- * dynamic test. An aborted method reports nothing, and neither does code that took no generated data.
+ * constructor, a {@code @TestFactory} method with its lifecycle methods, and a dynamic test. Nothing is reported
+ * for what did not fail in the end: an aborted method, an exception that another handler consumed, and code
+ * that took no generated data. Nothing is reported either for a {@code @MethodSource} factory that started no
+ * invocation, because JUnit shows no extension whether it failed, was aborted or gave no arguments.
  */
 class RdgExtensionContainerFailureEngineTest {
 
@@ -198,38 +202,29 @@ class RdgExtensionContainerFailureEngineTest {
     }
 
     @Test
-    void aFailingMethodSourceFactoryReportsTheClassScopedSeedAndItsCommandReplaysIt() {
-        EngineTestSupport.Captured first = runClassFailure(FactoryFailingFixture.class);
+    void aMethodSourceFactoryThatStartsNoInvocationReportsNothingWhateverItsOutcome() {
+        // JUnit shows no extension how the factory of a parameterized test ended: a factory that failed, one
+        // that was aborted and one that gave no arguments all leave a test without an invocation, and only
+        // the first two of the four below are failures. The extension reports what JUnit confirms as failed.
+        for (Class<?> failing :
+                List.of(FactoryFailingFixture.class, PinnedFactoryFailingFixture.class, EmptyFactoryFixture.class)) {
+            EngineTestSupport.Captured run = runClassFailure(failing);
+            assertNothingReported(run);
+        }
 
-        String seed = singleEntry(first.results(), RdgExtension.REPORT_ENTRY_KEY);
-        assertTrue(
-                first.stderr()
-                        .contains("random-data-generator: no invocation of 'never(int)' started after its @MethodSource"
-                                + " factory took the class-scoped configuration of 'FactoryFailingFixture', which used"
-                                + " seed " + seed + ". If the factory failed, annotate"
-                                + " 'FactoryFailingFixture' with @RdgSeed(" + seed + "L) to reproduce this run."),
-                first.stderr());
-        assertClassReplayRepeatsTheValues(FactoryFailingFixture.class, first.stderr());
-    }
+        EngineTestSupport.Captured aborted = EngineTestSupport.runCapturingStderr(AbortedFactoryFixture.class);
+        aborted.results()
+                .containerEvents()
+                .assertStatistics(stats -> stats.aborted(1).failed(0));
+        assertNothingReported(aborted);
 
-    @Test
-    void aFailingMethodSourceFactoryOfAPinnedClassNamesThePinnedSeed() {
-        EngineTestSupport.Captured run = runClassFailure(PinnedFactoryFailingFixture.class);
-
-        assertEquals("42", singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY));
-        assertTrue(
-                run.stderr()
-                        .contains("the class-scoped configuration of 'PinnedFactoryFailingFixture', which used pinned"
-                                + " seed 42." + System.lineSeparator()),
-                run.stderr());
-    }
-
-    @Test
-    void aFactoryThatGivesNoArgumentsReportsTheClassScopedSeed() {
-        EngineTestSupport.Captured run = runClassFailure(EmptyFactoryFixture.class);
-
-        singleEntry(run.results(), RdgExtension.REPORT_ENTRY_KEY);
-        assertTrue(run.stderr().contains("no invocation of 'never(int)' started"), run.stderr());
+        EngineTestSupport.Captured allowedEmpty =
+                EngineTestSupport.runCapturingStderr(AllowedEmptyFactoryFixture.class);
+        allowedEmpty
+                .results()
+                .containerEvents()
+                .assertStatistics(stats -> stats.aborted(0).failed(0));
+        assertNothingReported(allowedEmpty);
     }
 
     @Test
@@ -241,7 +236,72 @@ class RdgExtensionContainerFailureEngineTest {
     }
 
     @Test
-    void anInvocationThatFailsInItsConstructorCountsAsStarted() {
+    void aLifecycleFailureThatAnotherHandlerConsumesReportsNothing() {
+        // JUnit calls the handler that was registered last first, so the extension sees the exception before
+        // the consuming handler in the first fixture of each pair and not at all in the second.
+        for (Class<?> consumed : List.of(
+                ConsumedAfterBeforeAllFixture.class,
+                ConsumedBeforeBeforeAllFixture.class,
+                ConsumedAfterAllFixture.class,
+                ConsumedTestFactoryBeforeEachFixture.class)) {
+            VALUES.clear();
+            EngineTestSupport.Captured run = EngineTestSupport.runCapturingStderr(consumed);
+
+            run.results().containerEvents().assertStatistics(stats -> stats.failed(0));
+            run.results()
+                    .testEvents()
+                    .assertStatistics(stats -> stats.succeeded(1).failed(0));
+            assertEquals(1, VALUES.size(), "the lifecycle method of " + consumed.getSimpleName() + " drew and threw");
+            assertNothingReported(run);
+        }
+    }
+
+    @Test
+    void aLifecycleFailureThatAnotherHandlerTurnsIntoAnAbortReportsNothing() {
+        EngineTestSupport.Captured run = EngineTestSupport.runCapturingStderr(AbortedByHandlerFixture.class);
+
+        run.results()
+                .containerEvents()
+                .assertStatistics(stats -> stats.aborted(1).failed(0));
+        assertNothingReported(run);
+    }
+
+    @Test
+    void aLifecycleFailureThatAnotherHandlerRethrowsIsReportedOnce() {
+        EngineTestSupport.Captured first = runClassFailure(RethrownBeforeAllFixture.class);
+
+        String seed = singleEntry(first.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(
+                first.stderr()
+                        .contains("random-data-generator: a @BeforeAll method of 'RethrownBeforeAllFixture' failed with"
+                                + " class-scoped seed " + seed + "."),
+                first.stderr());
+        assertClassReplayRepeatsTheValues(RethrownBeforeAllFixture.class, first.stderr());
+    }
+
+    @Test
+    void aClassWithTwoLifecycleExceptionsReportsTheOneItFailedWith() {
+        // The first fixture fails with the exception of its @BeforeAll method, and JUnit adds the one of its
+        // @AfterAll method as suppressed. In the second a handler consumes the first, so the class fails with
+        // the second.
+        EngineTestSupport.Captured both = runClassFailure(BeforeAllAndAfterAllFailingFixture.class);
+        singleEntry(both.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(
+                both.stderr().contains("a @BeforeAll method of 'BeforeAllAndAfterAllFailingFixture' failed with"),
+                both.stderr());
+        assertFalse(both.stderr().contains("an @AfterAll method"), both.stderr());
+
+        EngineTestSupport.Captured second = runClassFailure(ConsumedBeforeAllThenAfterAllFailingFixture.class);
+        singleEntry(second.results(), RdgExtension.REPORT_ENTRY_KEY);
+        assertTrue(
+                second.stderr()
+                        .contains("an @AfterAll method of 'ConsumedBeforeAllThenAfterAllFailingFixture' failed with"),
+                second.stderr());
+        assertFalse(second.stderr().contains("a @BeforeAll method"), second.stderr());
+    }
+
+    @Test
+    void anInvocationThatFailsInItsConstructorAfterItsFactoryRanReportsNothing() {
         EngineTestSupport.Captured run =
                 EngineTestSupport.runCapturingStderr(FactoryThenConstructorFailingFixture.class);
 
@@ -581,6 +641,191 @@ class RdgExtensionContainerFailureEngineTest {
         @ParameterizedTest
         @MethodSource("values")
         void never(int value) {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class AbortedFactoryFixture {
+
+        static Stream<Integer> values(RandomDataGenerator fake) {
+            return Assumptions.abort("intentional fixture abort");
+        }
+
+        @ParameterizedTest
+        @MethodSource("values")
+        void never(int value) {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class AllowedEmptyFactoryFixture {
+
+        static Stream<Integer> values(RandomDataGenerator fake) {
+            return Stream.empty();
+        }
+
+        @ParameterizedTest(allowZeroInvocations = true)
+        @MethodSource("values")
+        void never(int value) {}
+    }
+
+    /** Consumes every exception of a lifecycle method, as a handler that recovers from one does. */
+    static class Consuming implements LifecycleMethodExecutionExceptionHandler {
+
+        @Override
+        public void handleBeforeAllMethodExecutionException(ExtensionContext context, Throwable throwable) {}
+
+        @Override
+        public void handleAfterAllMethodExecutionException(ExtensionContext context, Throwable throwable) {}
+
+        @Override
+        public void handleBeforeEachMethodExecutionException(ExtensionContext context, Throwable throwable) {}
+    }
+
+    /** Turns the exception of a {@code @BeforeAll} method into an abort. */
+    static class Aborting implements LifecycleMethodExecutionExceptionHandler {
+
+        @Override
+        public void handleBeforeAllMethodExecutionException(ExtensionContext context, Throwable throwable) {
+            Assumptions.abort("intentional fixture abort");
+        }
+    }
+
+    /** Throws another exception for the one of a {@code @BeforeAll} method. */
+    static class Rethrowing implements LifecycleMethodExecutionExceptionHandler {
+
+        @Override
+        public void handleBeforeAllMethodExecutionException(ExtensionContext context, Throwable throwable) {
+            throw new IllegalStateException("translated", throwable);
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({Consuming.class, RdgExtension.class})
+    static class ConsumedAfterBeforeAllFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void passes() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({RdgExtension.class, Consuming.class})
+    static class ConsumedBeforeBeforeAllFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void passes() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({Consuming.class, RdgExtension.class})
+    static class ConsumedAfterAllFixture {
+
+        @Test
+        void passes() {}
+
+        @AfterAll
+        static void tearDown(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({Consuming.class, RdgExtension.class})
+    static class ConsumedTestFactoryBeforeEachFixture {
+
+        @BeforeEach
+        void setUp(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @TestFactory
+        Stream<DynamicNode> generated() {
+            return Stream.of(dynamicTest("passes", () -> {}));
+        }
+    }
+
+    /** Consumes the exception of a {@code @BeforeAll} method and no other. */
+    static class ConsumingBeforeAll implements LifecycleMethodExecutionExceptionHandler {
+
+        @Override
+        public void handleBeforeAllMethodExecutionException(ExtensionContext context, Throwable throwable) {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith(RdgExtension.class)
+    static class BeforeAllAndAfterAllFailingFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void never() {}
+
+        @AfterAll
+        static void tearDown() {
+            throw new IllegalStateException("second intentional fixture failure");
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({ConsumingBeforeAll.class, RdgExtension.class})
+    static class ConsumedBeforeAllThenAfterAllFailingFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void passes() {}
+
+        @AfterAll
+        static void tearDown() {
+            throw new IllegalStateException("second intentional fixture failure");
+        }
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({Aborting.class, RdgExtension.class})
+    static class AbortedByHandlerFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void never() {}
+    }
+
+    @Disabled("fixture for RdgExtensionContainerFailureEngineTest")
+    @ExtendWith({Rethrowing.class, RdgExtension.class})
+    static class RethrownBeforeAllFixture {
+
+        @BeforeAll
+        static void setUp(RandomDataGenerator fake) {
+            VALUES.add(draw(fake));
+            throw new IllegalStateException("intentional fixture failure");
+        }
+
+        @Test
+        void never() {}
     }
 
     @Disabled("fixture for RdgExtensionContainerFailureEngineTest")

@@ -67,10 +67,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `RDG_JUNIT_CLASS_RECIPE` or `rdg.junit.class-recipe`; a failing `@TestFactory` method, its constructor and its
   `@BeforeEach` and `@AfterEach` methods, and a failing dynamic test report the seed of the `@TestFactory` method.
   A dynamic test is named `'<factory method> [<position>]'`, or by its display name with
-  `rdg.junit.redact-invocation-names=false`. A parameterized test whose `@MethodSource` factory took a parameter
-  from the extension and none of whose invocations started, as when the factory throws, reports the class-scoped
-  seed as well. `RdgExtension` now also implements `LifecycleMethodExecutionExceptionHandler` and
-  `InvocationInterceptor`. The Javadoc of `RdgExtension` lists the four failures that JUnit shows to no extension.
+  `rdg.junit.redact-invocation-names=false`. Only a failure is reported: an exception that another
+  `LifecycleMethodExecutionExceptionHandler` consumes or turns into an abort prints nothing. `RdgExtension` now
+  also implements `LifecycleMethodExecutionExceptionHandler` and `InvocationInterceptor`. The Javadoc of
+  `RdgExtension` lists the four failures that JUnit shows to no extension, among them a failing `@MethodSource`
+  factory, which still reports nothing.
 - The starter's startup failure for an invalid bound names the `rdg.*` properties and both values, and says which
   value is a default: `rdg.min-string-length=25` alone now fails with "Invalid rdg.min-string-length=25 and
   rdg.max-string-length=20 (the default, as the property is not set)" in front of the reason. Before, the message

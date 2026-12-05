@@ -26,6 +26,7 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -165,16 +166,17 @@ import org.opentest4j.TestAbortedException;
  *       {@code @TestFactory} method. A dynamic test is named by that method and its position, as in
  *       {@code 'generated(RandomDataGenerator) [2]'}, and inside dynamic containers by the position of each,
  *       as in {@code [2.1]}.</li>
- *   <li>JUnit tells no extension that a {@code @MethodSource} factory failed. The extension therefore
- *       reports the class-scoped seed of a parameterized test whose factory took a parameter from it and
- *       none of whose invocations started, which is what a failing factory leaves, and also a factory that
- *       gives no arguments.</li>
  * </ul>
  *
- * <p>An aborted method, such as one with a failed assumption, reports nothing. Four failures stay
- * unreported, because nothing shows them to an extension: a {@code @MethodSource} factory whose stream fails
- * after an invocation started, a {@code @TestFactory} method whose stream of dynamic tests fails while JUnit
- * reads it, the factory of a {@code @ParameterizedClass}, and its
+ * <p>Only a failure is reported. An aborted method, such as one with a failed assumption, reports nothing,
+ * and neither does an exception of a class-level method or of a {@code @BeforeEach} method that another
+ * {@code LifecycleMethodExecutionExceptionHandler} consumes or turns into an abort: the extension reports
+ * these when JUnit closes the class or the {@code @TestFactory} method, and only if that failed.
+ *
+ * <p>Four failures stay unreported, because nothing shows them to an extension: a {@code @MethodSource}
+ * factory, whether it throws or its stream fails later, which JUnit does not tell apart from a factory that
+ * was aborted or gave no arguments; a {@code @TestFactory} method whose stream of dynamic tests fails while
+ * JUnit reads it; the factory of a {@code @ParameterizedClass}; and its
  * {@code @BeforeParameterizedClassInvocation} and {@code @AfterParameterizedClassInvocation} methods. Where
  * such code must replay, pin its class with {@link RdgSeed} or set {@code rdg.junit.seed}.
  *
@@ -325,31 +327,42 @@ public final class RdgExtension
     /** Store key marking that the factory of one parameterized test has been warned about. */
     private record FactoryWarningKey(String uniqueId) {}
 
-    /** Store key of the {@link FactoryWatch} of one parameterized test whose factory resolved a parameter here. */
+    /** Store key marking that the factory of one parameterized test resolved a parameter of this extension. */
     private record FactoryKey(String uniqueId) {}
 
+    /** Store key of the {@link ObservedFailures} of one extension context. */
+    private record FailureKey(String uniqueId) {}
+
+    /** An exception that the extension saw, with the report to make if it is what its context failed with. */
+    private record ObservedFailure(Throwable thrown, Runnable report) {}
+
     /**
-     * Stands in the store of a parameterized test whose {@code @MethodSource} factory took the class-scoped
-     * configuration, and reports that configuration when JUnit closes the store without an invocation having
-     * started. JUnit tells no extension that a factory failed: the test as a whole fails as a container, which
-     * neither {@link TestWatcher} nor an interceptor sees, so an invocation that never started is the only sign.
+     * The exceptions that the extension saw at class level or in a {@code @TestFactory} method, kept in the
+     * store of their context until JUnit closes that context. An exception that the extension sees is not yet
+     * a failure: a handler that JUnit calls after it can consume the exception, turn it into an abort or throw
+     * another one. The context holds what remained when it closes, and one report is made only for a failure
+     * that remained: the report of the exception that the context failed with or, when a handler replaced it,
+     * of the last one seen.
      */
-    private static final class FactoryWatch implements AutoCloseable {
+    private static final class ObservedFailures implements AutoCloseable {
 
-        private final ExtensionContext template;
-        private final SeedInfo classInfo;
-        private volatile boolean invocationStarted;
+        private final ExtensionContext context;
+        private final List<ObservedFailure> seen = new CopyOnWriteArrayList<>();
 
-        private FactoryWatch(ExtensionContext template, SeedInfo classInfo) {
-            this.template = template;
-            this.classInfo = classInfo;
+        private ObservedFailures(ExtensionContext context) {
+            this.context = context;
         }
 
         @Override
         public void close() {
-            if (!invocationStarted) {
-                reportFactoryWithoutInvocation(template, classInfo);
-            }
+            context.getExecutionException()
+                    .filter(outcome -> !(outcome instanceof TestAbortedException))
+                    .ifPresent(outcome -> seen.stream()
+                            .filter(failure -> failure.thrown() == outcome)
+                            .findFirst()
+                            .orElse(seen.get(seen.size() - 1))
+                            .report()
+                            .run());
         }
     }
 
@@ -370,16 +383,7 @@ public final class RdgExtension
 
     @Override
     public void beforeEach(ExtensionContext context) {
-        invocationStarted(context);
         seedInfo(context);
-    }
-
-    /** Tells the {@link FactoryWatch} of the parameterized test of this invocation, if it has one, that it started. */
-    private static void invocationStarted(ExtensionContext context) {
-        context.getParent()
-                .map(template ->
-                        template.getStore(NAMESPACE).get(new FactoryKey(template.getUniqueId()), FactoryWatch.class))
-                .ifPresent(watch -> watch.invocationStarted = true);
     }
 
     @Override
@@ -514,12 +518,7 @@ public final class RdgExtension
     public Object resolveParameter(ParameterContext parameterContext, ExtensionContext extensionContext) {
         SeedInfo info = seedInfo(extensionContext);
         if (isTestTemplate(extensionContext)) {
-            extensionContext
-                    .getStore(NAMESPACE)
-                    .computeIfAbsent(
-                            new FactoryKey(extensionContext.getUniqueId()),
-                            key -> new FactoryWatch(extensionContext, info),
-                            FactoryWatch.class);
+            extensionContext.getStore(NAMESPACE).put(new FactoryKey(extensionContext.getUniqueId()), Boolean.TRUE);
             warnIfOnlyTheTestIsPinned(extensionContext, info);
         }
         GeneratorConfig config = info.config();
@@ -582,14 +581,13 @@ public final class RdgExtension
 
     @Override
     public void testFailed(ExtensionContext context, Throwable cause) {
-        // An invocation whose constructor failed never reached beforeEach.
-        invocationStarted(context);
         reportTestFailure(context, context, cause);
     }
 
     /**
      * Reports a failing {@code @BeforeAll} method. {@link TestWatcher} hears of tests only, and this failure
-     * fails the class as a container, so nothing else would report the class-scoped seed.
+     * fails the class as a container, so nothing else would report the class-scoped seed. The report is made
+     * when JUnit closes the class, and only if the class failed: see {@link ObservedFailures}.
      */
     @Override
     public void handleBeforeAllMethodExecutionException(ExtensionContext context, Throwable throwable)
@@ -656,12 +654,15 @@ public final class RdgExtension
         try {
             return invocation.proceed();
         } catch (Throwable thrown) {
-            reportTestFailure(extensionContext, extensionContext, thrown);
+            reportTestFactoryFailure(extensionContext, thrown);
             throw thrown;
         }
     }
 
-    /** Reports a failing dynamic test with the configuration of its {@code @TestFactory} method. */
+    /**
+     * Reports a failing dynamic test with the configuration of its {@code @TestFactory} method. JUnit calls no
+     * handler for the exception of a dynamic test, and its context does not hold it, so the report is made here.
+     */
     @Override
     public void interceptDynamicTest(
             Invocation<Void> invocation,
@@ -682,8 +683,19 @@ public final class RdgExtension
 
     private static void reportTestFactoryFailure(ExtensionContext context, Throwable thrown) {
         if (isTestFactory(context)) {
-            reportTestFailure(context, context, thrown);
+            observe(context, thrown, () -> reportTestFailure(context, context, thrown));
         }
+    }
+
+    /** Keeps the report of an exception until JUnit closes its context: see {@link ObservedFailures}. */
+    private static void observe(ExtensionContext context, Throwable thrown, Runnable report) {
+        context.getStore(NAMESPACE)
+                .computeIfAbsent(
+                        new FailureKey(context.getUniqueId()),
+                        key -> new ObservedFailures(context),
+                        ObservedFailures.class)
+                .seen
+                .add(new ObservedFailure(thrown, report));
     }
 
     /**
@@ -739,39 +751,21 @@ public final class RdgExtension
                 .append(" of '")
                 .append(testClass)
                 .append("' failed with ");
-        appendClassScopedSeed(headline, info, "class-scoped seed ", ". Annotate '", testClass);
-        report(context, info, headline, classScopes(scope), scope, replayTestClassName(scope));
-    }
-
-    /**
-     * Reports the class-scoped configuration that the {@code @MethodSource} factory of a parameterized test
-     * took, when none of its invocations started: the factory failed, or it gave no arguments.
-     */
-    private static void reportFactoryWithoutInvocation(ExtensionContext template, SeedInfo info) {
-        ExtensionContext scope = scopeContext(template);
-        String testClass = scope.getRequiredTestClass().getSimpleName();
-        StringBuilder headline = new StringBuilder("random-data-generator: no invocation of '")
-                .append(template.getDisplayName())
-                .append("' started after its @MethodSource factory took the class-scoped configuration of '")
-                .append(testClass)
-                .append("', which used ");
-        appendClassScopedSeed(headline, info, "seed ", ". If the factory failed, annotate '", testClass);
-        report(template, info, headline, classScopes(scope), scope, replayTestClassName(scope));
-    }
-
-    private static void appendClassScopedSeed(
-            StringBuilder headline, SeedInfo info, String seed, String hint, String testClass) {
         if (info.pinned()) {
-            headline.append("pinned ").append(seed).append(info.seed()).append('.');
+            headline.append("pinned class-scoped seed ").append(info.seed()).append('.');
         } else {
-            headline.append(seed)
+            headline.append("class-scoped seed ")
                     .append(info.seed())
-                    .append(hint)
+                    .append(". Annotate '")
                     .append(testClass)
                     .append("' with @RdgSeed(")
                     .append(info.seed())
                     .append("L) to reproduce this run.");
         }
+        observe(
+                context,
+                thrown,
+                () -> report(context, info, headline, classScopes(scope), scope, replayTestClassName(scope)));
     }
 
     /**

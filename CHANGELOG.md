@@ -79,8 +79,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `RdgJacksonModule` writes the JSON Schema of a `Schema` whole under every inclusion rule of the mapper. Before, a
   mapper with `JsonInclude.Include.NON_EMPTY` dropped the `{}` of a property without metadata, and one with
   `NON_NULL` or `NON_DEFAULT` dropped `null` and default members, while `required` still listed the property and
-  `additionalProperties` was `false`, so the written schema rejected the rows of its own `Schema`. The output of a
-  mapper with the default inclusion is unchanged.
+  `additionalProperties` was `false`, so the written schema rejected the rows of its own `Schema`. This holds for
+  the schemas inside the lists and the arrays of a provider's metadata too, such as the alternatives of an `anyOf`.
+  The output of a mapper with the default inclusion is unchanged.
 - `RdgExtension` resolves only the parameters that are its own. A `RandomDataGenerator`, `GeneratorConfig` or
   `GeneratorConfig.Builder` parameter that Spring injects (`@Autowired`, `@Qualifier` or `@Value` on the parameter,
   `@Autowired` or `@Inject` on the test class constructor, or `@TestConstructor(autowireMode = ALL)` on the class) or

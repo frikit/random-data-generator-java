@@ -141,6 +141,33 @@ class RdgJacksonTest {
     }
 
     @Test
+    @DisplayName("schema members inside a Java array are written whole under every inclusion rule")
+    void schemaSerializationKeepsTheMembersOfSchemasInArrays() {
+        Map<String, Object> alternative = new LinkedHashMap<>();
+        alternative.put("properties", Map.of("extra", Map.of()));
+        alternative.put("additionalProperties", false);
+        Map<String, SchemaValueProvider> fields = new LinkedHashMap<>();
+        // An array is metadata that core keeps as it is; a list it copies.
+        fields.put(
+                "payload",
+                SchemaValueProvider.withJsonSchema(
+                        ctx -> Map.of("extra", 123), Map.of("anyOf", new Map<?, ?>[] {alternative})));
+        Schema schema = new Schema(fields);
+        JsonNode whole = RdgJackson.newJsonMapper().valueToTree(schema);
+        assertEquals(
+                "{\"properties\":{\"extra\":{}},\"additionalProperties\":false}",
+                whole.path("properties").path("payload").path("anyOf").path(0).toString());
+
+        JsonMapper nonEmpty = RdgJackson.configure(JsonMapper.builder())
+                .changeDefaultPropertyInclusion(ignored ->
+                        JsonInclude.Value.construct(JsonInclude.Include.NON_EMPTY, JsonInclude.Include.NON_EMPTY))
+                .build();
+
+        assertEquals(whole, nonEmpty.valueToTree(schema));
+        assertEquals(whole, nonEmpty.readTree(nonEmpty.writeValueAsString(schema)));
+    }
+
+    @Test
     @DisplayName("a written schema cannot be read back as a Schema: the module has no deserializer")
     void schemaIsWrittenAndNotRead() {
         Map<String, SchemaValueProvider> fields = new LinkedHashMap<>();

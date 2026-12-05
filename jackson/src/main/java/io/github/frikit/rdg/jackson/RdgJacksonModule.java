@@ -6,6 +6,7 @@
 package io.github.frikit.rdg.jackson;
 
 import io.github.frikit.rdg.generator.schema.Schema;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -80,6 +81,9 @@ public final class RdgJacksonModule extends SimpleModule {
                     write(item, gen, ctxt);
                 }
                 gen.writeEndArray();
+            } else if (node instanceof Object[] array) {
+                // Core copies the lists of a provider's metadata and keeps an array as it is.
+                write(Arrays.asList(array), gen, ctxt);
             } else {
                 ctxt.writeValue(gen, node);
             }

@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.exc.InvalidFormatException;
@@ -131,6 +132,17 @@ class RdgJacksonTest {
             assertEquals(whole, mapper.valueToTree(schema), inclusion + " as a tree");
             assertEquals(whole, mapper.readTree(mapper.writeValueAsString(schema)), inclusion + " as text");
         }
+    }
+
+    @Test
+    @DisplayName("a written schema cannot be read back as a Schema: the module has no deserializer")
+    void schemaIsWrittenAndNotRead() {
+        Map<String, SchemaValueProvider> fields = new LinkedHashMap<>();
+        fields.put("name", SchemaValueProvider.withSample(ctx -> "alice", "alice"));
+        JsonMapper mapper = RdgJackson.newJsonMapper();
+        String json = mapper.writeValueAsString(new Schema(fields));
+
+        assertThrows(DatabindException.class, () -> mapper.readValue(json, Schema.class));
     }
 
     @Test

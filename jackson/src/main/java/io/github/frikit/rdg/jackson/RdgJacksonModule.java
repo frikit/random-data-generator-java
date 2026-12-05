@@ -25,6 +25,13 @@ import tools.jackson.databind.ser.std.StdSerializer;
  * member of a schema. A mapper with {@code SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS} writes the members
  * of each object of the document in key order.
  *
+ * <p>The module writes and does not read: it has no deserializer, and {@code mapper.readValue(json,
+ * Schema.class)} fails. The JSON Schema describes the shape of a row, the names and the JSON types of its
+ * fields, and carries neither the providers nor the configuration of the {@code Schema}, so it is not a way
+ * to save a {@code Schema} and load it again: a schema built from the written document generates
+ * other values for the same seed. To repeat the data, keep the code that builds the
+ * {@code Schema} and its seed.
+ *
  * <p>Jackson 3 mappers are immutable, so the module is registered while a mapper is built, for
  * example with {@code JsonMapper.builder().addModule(new RdgJacksonModule()).build()} or
  * {@link RdgJackson#configure}. Spring Boot 4 registers every {@code JacksonModule} bean with

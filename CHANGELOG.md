@@ -45,6 +45,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Javadoc of the starter's `providerHub` bean and the README say that every `ProviderHub.get(...)` call creates a
   new provider that restarts the seeded sequence, so with `rdg.seed` set a lookup per value returns the same value
   every time, and that a provider kept in a field gives the sequence of the seed. The behaviour is unchanged.
+- The Javadoc of `RdgJacksonModule` and the README say that the module writes a `Schema` and does not read one, and
+  that the written JSON Schema describes the shape of a row without the providers, so it does not save a `Schema`.
+  The behaviour is unchanged.
 
 ### Removed
 

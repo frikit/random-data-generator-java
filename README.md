@@ -121,6 +121,10 @@ String jsonSchema = mapper.writeValueAsString(schema);
 `RdgJackson.configure(JsonMapper.builder())` adds the module to a mapper you build yourself. Under Spring Boot 4, a
 `RdgJacksonModule` bean is enough: Spring Boot registers every Jackson module bean.
 
+The module writes a `Schema` and does not read one. The JSON Schema describes the shape of a row and carries no
+providers, so it does not save a `Schema`: a schema built from the written document generates other values for the
+same seed. Keep the code that builds the `Schema`, and its seed, to repeat the data.
+
 ## Spring Boot
 
 ```properties

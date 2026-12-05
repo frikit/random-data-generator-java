@@ -162,7 +162,7 @@ class RdgExtensionPastedReplayEngineTest {
         assertTrue(maven.find(), first.stderr());
         assertTrue(maven.group(1).startsWith("env -u RDG_JUNIT_SEED mvn test "), maven.group(1));
 
-        // The reader removed rdg.junit.seed, as the output says; the variable is still in the shell.
+        // The developer removed rdg.junit.seed, as the output says; the variable is still in the shell.
         Pasted pasted = paste(gradle.group(1), Map.of("RDG_JUNIT_SEED", "22"));
 
         assertEquals(

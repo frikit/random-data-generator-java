@@ -204,8 +204,9 @@ class RdgExtensionContainerFailureEngineTest {
     @Test
     void aMethodSourceFactoryThatStartsNoInvocationReportsNothingWhateverItsOutcome() {
         // JUnit shows no extension how the factory of a parameterized test ended: a factory that failed, one
-        // that was aborted and one that gave no arguments all leave a test without an invocation, and only
-        // the first two of the four below are failures. The extension reports what JUnit confirms as failed.
+        // that was aborted and one that gave no arguments all leave a test without an invocation. The first
+        // three fixtures below fail, the fourth is aborted and the fifth passes. The extension reports only
+        // what JUnit confirms as failed, so it reports none of them.
         for (Class<?> failing :
                 List.of(FactoryFailingFixture.class, PinnedFactoryFailingFixture.class, EmptyFactoryFixture.class)) {
             EngineTestSupport.Captured run = runClassFailure(failing);

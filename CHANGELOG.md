@@ -8,8 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- The modules build against random-data-generator-core at commit `0b86bdf1b4c6` (`1.0.0-dev.0b86bdf1b4c6`), which
-  changes generated objects before 1.0.0: a `LocalDate`, `Year` or `YearMonth` under `@Past`, `@Future` and their
+- The modules build against random-data-generator-core at commit `d0d38f667db0` (`1.0.0-dev.d0d38f667db0`), which
+  changes seeded values before 1.0.0: every derived seed passes through the SplitMix64 finalizer after its FNV-1a 64
+  hash, so `@RdgSeed(text = …)` derives another numeric seed (`fnv1a64-splitmix64-v1`, was `fnv1a64-v1`), and every
+  value drawn from a derived stream, such as each member of a generated object or of a Jackson payload, takes another
+  value for the same seed. A
+  recipe is `rdg-recipe/v4`; a `v3` recipe is rejected and must be recorded again. Core also changes generated
+  objects: a `LocalDate`, `Year` or `YearMonth` under `@Past`, `@Future` and their
   `OrPresent` forms spreads over ten years instead of sitting next to the clock, a bounded `BigDecimal` keeps the
   scale of its bounds, and emails and company domains derived from names are romanized. Objects that a test, a
   Jackson payload or the starter generate with such fields take other values for the same seed; the

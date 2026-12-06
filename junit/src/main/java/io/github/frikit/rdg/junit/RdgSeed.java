@@ -26,7 +26,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
  * {@code @ParameterizedTest} it annotates.
  *
  * <p>Exactly one of {@link #value()} (numeric seed) or {@link #text()} (string seed, derived
- * with the same {@code fnv1a64-v1} algorithm as {@link GeneratorConfig#deriveSeed(String)})
+ * with the same {@code fnv1a64-splitmix64-v1} algorithm as {@link GeneratorConfig#deriveSeed(String)})
  * must be specified; setting both or neither is a configuration error.
  *
  * <p><b>Usage</b>

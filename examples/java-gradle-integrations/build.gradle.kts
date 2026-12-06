@@ -14,7 +14,7 @@ val rdgCoreVersion =
     providers
         .gradleProperty("rdgCoreVersion")
         .orElse(providers.environmentVariable("RDG_CORE_VERSION"))
-        .orElse("1.0.0-dev.0b86bdf1b4c6")
+        .orElse("1.0.0-dev.d0d38f667db0")
 
 repositories {
     if (providers.gradleProperty("rdgRepository").orNull != "central") {

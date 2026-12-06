@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- The modules build against random-data-generator-core at commit `d0d38f667db0` (`1.0.0-dev.d0d38f667db0`), which
+- The modules build against random-data-generator-core at commit `8b5f659f4bf7` (`1.0.0-dev.8b5f659f4bf7`), which
   changes seeded values before 1.0.0: every derived seed passes through the SplitMix64 finalizer after its FNV-1a 64
   hash, so `@RdgSeed(text = …)` derives another numeric seed (`fnv1a64-splitmix64-v1`, was `fnv1a64-v1`), and every
   value drawn from a derived stream, such as each member of a generated object or of a Jackson payload, takes another

@@ -87,6 +87,38 @@ class RdgExtensionEngineTest {
     }
 
     @Test
+    void failureOutputWritesSeedsInAsciiDigitsWhateverTheDefaultLocale() {
+        // Numbers are formatted in the locale of the FORMAT category, which alone is changed and put back: setting
+        // the general default would also reset the FORMAT and DISPLAY defaults that the caller had set.
+        Locale previous = Locale.getDefault(Locale.Category.FORMAT);
+        // A locale whose default digits are not ASCII, so a formatter that follows it writes ٤٢ for 42.
+        Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("ar-EG"));
+        try {
+            EngineTestSupport.Captured unpinned = EngineTestSupport.runCapturingStderr(UnpinnedFailingFixture.class);
+            String seed = singleSeedReportEntry(unpinned.results());
+            assertTrue(
+                    unpinned.stderr()
+                            .contains(" failed with seed " + seed + ". Annotate it with @RdgSeed(" + seed
+                                    + "L) to reproduce this run."),
+                    unpinned.stderr());
+
+            EngineTestSupport.Captured pinned = EngineTestSupport.runCapturingStderr(PinnedFailingFixture.class);
+            assertTrue(pinned.stderr().contains(" failed with pinned seed 42."), pinned.stderr());
+
+            EngineTestSupport.Captured factory =
+                    EngineTestSupport.runCapturingStderr(RdgExtensionFactoryHintEngineTest.HintFixture.class);
+            String invocationSeed = singleSeedReportEntry(factory.results());
+            Matcher hint = Pattern.compile(
+                            " failed with seed " + invocationSeed + "\\. Annotate it with @RdgSeed\\(" + invocationSeed
+                                    + "L\\) and its class with @RdgSeed\\(-?[0-9]+L\\) to reproduce this run\\.")
+                    .matcher(factory.stderr());
+            assertTrue(hint.find(), factory.stderr());
+        } finally {
+            Locale.setDefault(Locale.Category.FORMAT, previous);
+        }
+    }
+
+    @Test
     void passingTestPublishesNoSeedReportEntry() {
         EngineExecutionResults results = runFixture(PassingFixture.class);
 

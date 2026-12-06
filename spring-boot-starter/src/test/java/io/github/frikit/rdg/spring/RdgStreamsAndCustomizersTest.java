@@ -18,6 +18,7 @@ import io.github.frikit.rdg.generator.object.ObjectGenerator;
 import io.github.frikit.rdg.generator.object.exception.ObjectGenerationException;
 import io.github.frikit.rdg.generator.provider.ProviderHub;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -139,6 +140,20 @@ class RdgStreamsAndCustomizersTest {
     }
 
     @Test
+    @DisplayName("a stream name of several lines is rejected, whichever line break it has")
+    void multiLineStreamNameIsRejected() {
+        runner.withPropertyValues("rdg.seed=42").run(context -> {
+            RdgObjectFakerFactory factory = context.getBean(RdgObjectFakerFactory.class);
+            for (String name : List.of("order\n42", "order\r42")) {
+                IllegalArgumentException failure =
+                        assertThrows(IllegalArgumentException.class, () -> factory.generator(Account.class, name));
+                // The factory's own message, which names its parameter.
+                assertEquals("streamName must be a non-blank single-line value", failure.getMessage());
+            }
+        });
+    }
+
+    @Test
     @DisplayName("provider customizers run once, in order, when the hub is created")
     void providerCustomizersApplyInOrder() {
         runner.withUserConfiguration(CustomizerConfiguration.class).run(context -> {
@@ -147,6 +162,24 @@ class RdgStreamsAndCustomizersTest {
             assertEquals("fixed", hub.get("test.alias", Generator.class).generate());
             assertSame(hub, context.getBean(ProviderHub.class));
         });
+    }
+
+    @Test
+    @DisplayName("a provider registered as one instance continues across lookups, also with a seed")
+    void providerRegisteredAsOneInstanceContinuesAcrossLookups() {
+        runner.withPropertyValues("rdg.seed=42")
+                .withUserConfiguration(SharedProviderConfiguration.class)
+                .run(context -> {
+                    ProviderHub hub = context.getBean(ProviderHub.class);
+
+                    // The hub calls the registered factory on every lookup, and this one returns its one
+                    // generator, so the lookups do not restart it as they restart a built-in provider.
+                    Generator<?> first = hub.get("test.shared", Generator.class);
+                    assertSame(first, hub.get("test.shared", Generator.class));
+                    assertEquals(1, first.generate());
+                    assertEquals(2, hub.get("test.shared", Generator.class).generate());
+                    assertEquals(3, hub.get("test.shared", Generator.class).generate());
+                });
     }
 
     @Test
@@ -181,6 +214,17 @@ class RdgStreamsAndCustomizersTest {
         @Order(1)
         RdgProviderCustomizer constantCustomizer() {
             return hub -> hub.register("test.constant", config -> (Generator<String>) () -> "fixed");
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class SharedProviderConfiguration {
+
+        @Bean
+        RdgProviderCustomizer sharedCustomizer() {
+            AtomicInteger next = new AtomicInteger();
+            Generator<Integer> shared = next::incrementAndGet;
+            return hub -> hub.register("test.shared", config -> shared);
         }
     }
 

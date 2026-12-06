@@ -48,7 +48,10 @@ each failure against core's changelog:
 | Pin test: exact values per seeding source | `RdgExtensionFactoryPinEngineTest` | You touch how a scope gets its seed. See [determinism](determinism-and-compatibility.md#how-to-check-that-you-changed-nothing). |
 | Equivalence with core | `RdgExtensionTest` | You touch injection: the injected configuration or session must equal one built through core from the same seed. |
 | Scopes | `RdgExtensionScopeEngineTest` | You touch class-level methods, constructors or sessions. |
+| Failures outside a test | `RdgExtensionContainerFailureEngineTest` | You touch a callback that reports a failure which JUnit gives to a container or a dynamic test: each is reported once, and its printed command replays it. |
 | Replay commands | `RdgExtensionReplayEngineTest`, `JunitReplayExampleTest` | You touch the printed commands or the `rdg.junit.*` settings. |
+| Parameters of other resolvers | `RdgExtensionParameterOwnershipEngineTest`, and `RdgExtensionBesideSpringTest` in the starter | You touch `supportsParameter`. The types under `junit/src/test/java/org/springframework` and `jakarta` are stand-ins with Spring's names, because the module has no Spring dependency. The starter's test runs the extension beside Spring's own `SpringExtension`, with the JUnit module on its test class path only. |
+| Pasted replay commands | `RdgExtensionPastedReplayEngineTest` | You touch the text of a printed command: the test runs the line through `/bin/sh` and replays with the environment and arguments that the command received. |
 | Context runner | `RdgAutoConfigurationTest`, `RdgRecipeExclusivityTest` | You add or change a property; `ApplicationContextRunner` also shows startup failures. |
 | Full context and slice | `RdgFullContextTest`, `RdgTestSliceTest`, `RdgTestImportTest` | You touch the beans or `@RdgTest`. |
 | Mapper output | `RdgJacksonTest` | You touch the Jackson module. |

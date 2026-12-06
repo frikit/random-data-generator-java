@@ -549,6 +549,24 @@ class RdgExtensionReplayEngineTest {
     }
 
     @Test
+    void systemPropertyTakesPrecedenceOverTheEnvironmentVariable() {
+        EnvironmentSeedFixture.SEEDS.clear();
+        String previous = System.setProperty("rdg.junit.seed", "24680");
+        try {
+            EngineExecutionResults results = EngineTestSupport.run(EnvironmentSeedFixture.class);
+
+            results.testEvents().assertStatistics(stats -> stats.succeeded(1).failed(0));
+        } finally {
+            if (previous == null) {
+                System.clearProperty("rdg.junit.seed");
+            } else {
+                System.setProperty("rdg.junit.seed", previous);
+            }
+        }
+        assertEquals(List.of(24680L), EnvironmentSeedFixture.SEEDS);
+    }
+
+    @Test
     void recipeAndSeedFromDifferentSourcesConflict() {
         EngineExecutionResults results =
                 EngineTestSupport.run(EnvironmentRecipeFixture.class, Map.of("rdg.junit.seed", "24680"));

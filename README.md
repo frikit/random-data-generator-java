@@ -76,7 +76,10 @@ dependencies {
 </dependency>
 ```
 
-The JUnit module needs JUnit 6 (Jupiter 6.1), the Jackson module Jackson 3, and the starter Spring Boot 4.
+The JUnit module needs JUnit 6 (Jupiter 6.1), the Jackson module Jackson 3, and the starter Spring Boot 4. Each
+release is built and tested against one version of each;
+[VERSIONING.md](VERSIONING.md#platform-requirements) names them and says what a build on the BOM of an earlier
+Spring Boot 4 has to do.
 
 ## JUnit
 
@@ -102,9 +105,21 @@ class CheckoutTest {
 }
 ```
 
-The extension also injects a seeded `GeneratorConfig`. The `rdg.junit.recipe` and `rdg.junit.class-recipe` system
+The extension also injects a seeded `GeneratorConfig`. It leaves to JUnit an argument of a parameterized test, and
+leaves a parameter to Spring exactly when Spring's `SpringExtension`, or a subclass of it, is registered for that
+call and its own `supportsParameter` accepts the parameter, as it does for an `@Autowired GeneratorConfig`. The
+extension reads the registration from `@ExtendWith` on the test class, its enclosing classes or the test method
+(also through `@SpringBootTest` or `@RdgTest`), from a static `@RegisterExtension` field, and from an instance one
+where JUnit has registered it, which is not everywhere once the instance that holds it exists: for example not in the
+constructor of an instance that JUnit creates around a more deeply nested test. A constructor sees only the
+registrations of its own class and the classes around it. A
+`SpringExtension` registered through the service loader or with `@ExtendWith` on a field or a parameter is not seen,
+and a parameter that Spring also resolves then fails with competing resolvers. The `RdgExtension` Javadoc gives the
+full rule. A failing `@BeforeAll` or `@AfterAll` method, `PER_CLASS`
+constructor or `@TestFactory` method reports its seed in the same way as a
+failing test, and so does a dynamic test that throws. The `rdg.junit.recipe` and `rdg.junit.class-recipe` system
 properties or JUnit configuration parameters, or the `RDG_JUNIT_RECIPE` and `RDG_JUNIT_CLASS_RECIPE` environment
-variables, replay a failed run.
+variables, replay a failed run. The printed replay commands are written for `sh`, `bash` and `zsh`.
 
 ## Jackson
 
@@ -118,6 +133,10 @@ String jsonSchema = mapper.writeValueAsString(schema);
 `RdgJackson.configure(JsonMapper.builder())` adds the module to a mapper you build yourself. Under Spring Boot 4, a
 `RdgJacksonModule` bean is enough: Spring Boot registers every Jackson module bean.
 
+The module writes a `Schema` and does not read one. The JSON Schema describes the shape of a row and carries no
+providers, so it does not save a `Schema`: a schema built from the written document generates other values for the
+same seed. Keep the code that builds the `Schema`, and its seed, to repeat the data.
+
 ## Spring Boot
 
 ```properties
@@ -130,6 +149,20 @@ rdg.object-max-depth=3
 Every property is optional. `rdg.recipe` replays a recorded generation recipe and excludes the other generation
 properties. Inject `GeneratorConfig`, `ProviderHub` or `RdgObjectFakerFactory`; `@RdgTest` starts a test context that
 holds only these beans.
+
+Every `ProviderHub.get(...)` call asks the provider's factory for a provider. A factory that builds a new one from
+the configuration on every call, as the one of the built-in `person.email` does, restarts the seeded sequence when
+`rdg.seed` is set, so `providers.get("person.email", Generator.class).generate()` returns the same value on every
+call. A factory that an `RdgProviderCustomizer` registers decides this for itself: one that returns the same
+generator on every call continues it. Look the provider up once and keep it in a field:
+
+```java
+private final Generator<?> emails = providers.get("person.email", Generator.class);
+
+String email() {
+    return emails.generate().toString();
+}
+```
 
 ## Build and verify locally
 

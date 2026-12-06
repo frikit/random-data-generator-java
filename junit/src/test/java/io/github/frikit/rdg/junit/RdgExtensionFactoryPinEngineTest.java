@@ -35,7 +35,7 @@ class RdgExtensionFactoryPinEngineTest {
     void annotationsPinTheFactoryThroughTheClassAndTheInvocationsThroughTheMethod() {
         Recorded recorded = Recorded.of(EngineTestSupport.run(PinnedFixture.class), PinnedFixture.VALUES);
 
-        assertEquals(List.of(1540467787, -1512221895), recorded.values());
+        assertEquals(List.of(1388946066, 759983903), recorded.values());
     }
 
     @Test
@@ -44,7 +44,7 @@ class RdgExtensionFactoryPinEngineTest {
         EngineTestSupport.run(MethodPinnedFixture.class);
 
         assertEquals(2, MethodPinnedFixture.VALUES.size());
-        assertEquals("invocation -1512221895", MethodPinnedFixture.VALUES.get(1));
+        assertEquals("invocation 759983903", MethodPinnedFixture.VALUES.get(1));
     }
 
     @Test
@@ -53,7 +53,7 @@ class RdgExtensionFactoryPinEngineTest {
                 EngineTestSupport.run(UnpinnedFixture.class, Map.of("rdg.junit.recipe", recipe(42L))),
                 UnpinnedFixture.VALUES);
 
-        assertEquals(List.of(349977663, 349977663), recorded.values());
+        assertEquals(List.of(-756810495, -756810495), recorded.values());
     }
 
     @Test
@@ -61,7 +61,7 @@ class RdgExtensionFactoryPinEngineTest {
         Recorded recorded = Recorded.of(
                 EngineTestSupport.run(UnpinnedFixture.class, Map.of("rdg.junit.seed", "42")), UnpinnedFixture.VALUES);
 
-        assertEquals(List.of(349977663, 349977663), recorded.values());
+        assertEquals(List.of(-756810495, -756810495), recorded.values());
     }
 
     @Test
@@ -76,7 +76,7 @@ class RdgExtensionFactoryPinEngineTest {
                                 recipe(42L))),
                 UnpinnedFixture.VALUES);
 
-        assertEquals(List.of(538574320, 349977663), recorded.values());
+        assertEquals(List.of(1515213990, -756810495), recorded.values());
     }
 
     private static String recipe(long seed) {

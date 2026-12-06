@@ -36,8 +36,19 @@ Until core is on Maven Central, the core jar comes from Maven local: `scripts/in
 
 `junit/src/main/java/io/github/frikit/rdg/junit/` holds two public types.
 
-- **`RdgExtension`** implements `BeforeEachCallback`, `ParameterResolver` and `TestWatcher`. It resolves parameters
-  of type `RandomDataGenerator`, `GeneratorConfig` and `GeneratorConfig.Builder`, all seeded with the test's seed.
+- **`RdgExtension`** implements `BeforeEachCallback`, `ParameterResolver`, `TestWatcher`,
+  `LifecycleMethodExecutionExceptionHandler` and `InvocationInterceptor`. It resolves parameters of type
+  `RandomDataGenerator`, `GeneratorConfig` and `GeneratorConfig.Builder`, all seeded with the test's seed.
+  `supportsParameter` declines a parameter of those types that Spring resolves or that takes an argument of a
+  parameterized test or class, because JUnit fails a parameter that two resolvers support. JUnit gives an
+  extension no list of the extensions of a test, so `springExtensions` reads from the test's declarations which
+  Spring extensions JUnit registered for the call (`@ExtendWith` on the class chain or the test method, a static
+  `@RegisterExtension` field, an instance one whose instance is among the context's test instances or, for the constructor of the test's own
+  nested class, one of an enclosing class), and
+  `resolvedBySpring` asks each of them, the field's value or a new instance of the declared class, through JUnit's
+  `ParameterResolver` interface. It finds that class and JUnit's `ParameterInfo` by name, so the module depends on
+  neither. A parameter is given up only when both hold: giving one up in a test without Spring leaves it without
+  a resolver.
 - **`@RdgSeed`** pins a numeric or a text seed on a method or a class, and is meta-annotated with
   `@ExtendWith(RdgExtension.class)`, so it registers the extension on its own.
 
@@ -54,11 +65,28 @@ Inside the extension:
   property, then the `RDG_JUNIT_*` environment variable.
 - **Failure output.** `testFailed` publishes the report entries `rdg.seed` and `rdg.recipe` and prints the seed, the
   clock source, the class-scoped seeds and copyable Gradle and Maven replay commands to `System.err`.
+- **Failures that are not a failed test.** JUnit calls `TestWatcher` for tests only, so the other callbacks report
+  what it never sees, through the same `report` method: the exception handlers for `@BeforeAll` and `@AfterAll`
+  methods, and the interceptors for a `PER_CLASS` constructor, a `@TestFactory` method and a dynamic test, whose
+  seed is its `@TestFactory` method's. An exception that a callback sees is not yet a failure, because a handler
+  that JUnit calls later can consume it or turn it into an abort, and an abort can still become a failure, because such
+  a handler can wrap it in one; the extension keeps both and lets the outcome of the context decide. A dynamic test is the one case where nothing
+  shows the outcome later: no `TestWatcher` call, no handler, and a context that never holds the exception. Its
+  report is made when it throws and says `threw an exception`, not `failed`, because an outer interceptor can
+  still consume the exception. The other callbacks
+  keep their report in the store of the class or of the `@TestFactory` method (`ObservedFailures`), and
+  it is made when JUnit closes that context and the context still holds a failure. The report is that of the
+  exception which the failure is or holds as a cause or a suppressed exception; a failure that holds none of the
+  exceptions seen is reported for the class without naming a method. Nothing shows an extension how
+  a `@MethodSource` factory ended, so it is not reported. `RdgExtensionContainerFailureEngineTest` covers each of
+  them, and the class Javadoc lists the failures that no callback shows.
 
 ## jackson
 
 `RdgJacksonModule` is a Jackson 3 (`tools.jackson`) `SimpleModule` named `random-data-generator-jackson`. It
-serializes a core `Schema` as the document of `Schema.toJsonSchema()`. `RdgJackson.configure(builder)` adds the module
+serializes a core `Schema` as the document of `Schema.toJsonSchema()`, which it writes with a private mapper of
+Jackson's defaults that includes every value, so that no inclusion rule of the user's mapper drops a member of the
+document; only that mapper's `ORDER_MAP_ENTRIES_BY_KEYS` is followed. `RdgJackson.configure(builder)` adds the module
 to a mapper builder, and `RdgJackson.newJsonMapper()` builds a mapper with it. Jackson 3 mappers are immutable, so the
 module is added while a mapper is built; Spring Boot 4 registers every Jackson module bean. There is no Jackson 2
 support. Jackson 3 databind brings the 2.x `jackson-annotations` itself; `gradle/libs.versions.toml` explains why it

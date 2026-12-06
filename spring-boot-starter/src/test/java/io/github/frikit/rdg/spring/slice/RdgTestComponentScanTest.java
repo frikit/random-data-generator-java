@@ -9,8 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import io.github.frikit.rdg.generator.GeneratorConfig;
+import io.github.frikit.rdg.spring.RdgAutoConfiguration;
 import io.github.frikit.rdg.spring.RdgObjectFakerFactory;
 import io.github.frikit.rdg.spring.RdgTest;
+import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +39,16 @@ class RdgTestComponentScanTest {
         assertEquals(0, context.getBeanNamesForType(FixtureService.class).length);
         assertNotNull(generatorConfig);
         assertNotNull(factory.generator(SliceFixture.class).generate());
+    }
+
+    @Test
+    @DisplayName("runs no auto-configuration that the application class enables, only the starter's")
+    void applicationAutoConfigurationIsDisabled() {
+        List<String> autoConfigurations = Arrays.stream(context.getBeanDefinitionNames())
+                .filter(name -> name.endsWith("AutoConfiguration"))
+                .toList();
+
+        assertEquals(List.of(RdgAutoConfiguration.class.getName()), autoConfigurations);
     }
 
     public static class SliceFixture {

@@ -9,19 +9,25 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.frikit.rdg.generator.Generator;
 import io.github.frikit.rdg.generator.GeneratorConfig;
 import io.github.frikit.rdg.generator.provider.ProviderHub;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -30,7 +36,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 class RdgAutoConfigurationTest {
 
@@ -57,6 +62,26 @@ class RdgAutoConfigurationTest {
             GeneratorConfig config2 = GeneratorConfig.builder().seed(42L).build();
             long second = config2.createRandom().nextLong();
             assertEquals(first, second);
+        });
+    }
+
+    @Test
+    @DisplayName("a seeded provider hub restarts the sequence on every lookup; a kept generator continues it")
+    void seededProviderHubRestartsOnEveryLookup() {
+        runner.withPropertyValues("rdg.seed=42").run(context -> {
+            ProviderHub hub = context.getBean(ProviderHub.class);
+
+            Object first = hub.get("person.email", Generator.class).generate();
+            assertEquals(first, hub.get("person.email", Generator.class).generate());
+            assertEquals(first, hub.get("person.email", Generator.class).generate());
+
+            Generator<?> kept = hub.get("person.email", Generator.class);
+            Set<Object> values = new HashSet<>();
+            for (int i = 0; i < 5; i++) {
+                values.add(kept.generate());
+            }
+            assertTrue(values.contains(first));
+            assertTrue(values.size() > 1, "a generator that is kept gives the sequence of the seed: " + values);
         });
     }
 
@@ -103,6 +128,55 @@ class RdgAutoConfigurationTest {
             GeneratorConfig config = context.getBean(GeneratorConfig.class);
             assertEquals(7, config.getMinStringLength());
             assertEquals(defaults.getMaxStringLength(), config.getMaxStringLength());
+        });
+    }
+
+    @Test
+    @DisplayName("a bound that conflicts with the default of the other bound names both properties and values")
+    void oneSidedBoundFailsWithThePropertiesAndBothValues() {
+        GeneratorConfig defaults = GeneratorConfig.defaults();
+        int aboveMaxLength = defaults.getMaxStringLength() + 5;
+        int aboveMaxSize = defaults.getMaxCollectionSize() + 1;
+
+        assertStartupFails(
+                "rdg.min-string-length=" + aboveMaxLength,
+                "Invalid rdg.min-string-length=" + aboveMaxLength + " and rdg.max-string-length="
+                        + defaults.getMaxStringLength() + " (the default, as the property is not set): ");
+        assertStartupFails(
+                "rdg.max-string-length=0",
+                "Invalid rdg.min-string-length=" + defaults.getMinStringLength()
+                        + " (the default, as the property is not set) and rdg.max-string-length=0: ");
+        assertStartupFails(
+                "rdg.min-collection-size=" + aboveMaxSize,
+                "Invalid rdg.min-collection-size=" + aboveMaxSize + " and rdg.max-collection-size="
+                        + defaults.getMaxCollectionSize() + " (the default, as the property is not set): ");
+        assertStartupFails(
+                "rdg.max-collection-size=-1",
+                "Invalid rdg.min-collection-size=" + defaults.getMinCollectionSize()
+                        + " (the default, as the property is not set) and rdg.max-collection-size=-1: ");
+    }
+
+    @Test
+    @DisplayName("an invalid value names its property")
+    void invalidValueFailsWithItsProperty() {
+        runner.withPropertyValues("rdg.min-string-length=9", "rdg.max-string-length=2")
+                .run(context -> {
+                    assertNotNull(context.getStartupFailure());
+                    assertTrue(
+                            rootMessage(context.getStartupFailure())
+                                    .contains("Invalid rdg.min-string-length=9 and rdg.max-string-length=2: "),
+                            rootMessage(context.getStartupFailure()));
+                });
+        assertStartupFails("rdg.object-null-probability=1.5", "Invalid rdg.object-null-probability=1.5: ");
+        assertStartupFails("rdg.object-max-depth=0", "Invalid rdg.object-max-depth=0: ");
+    }
+
+    private void assertStartupFails(String property, String message) {
+        runner.withPropertyValues(property).run(context -> {
+            assertNotNull(context.getStartupFailure(), property);
+            assertTrue(
+                    rootMessage(context.getStartupFailure()).contains(message),
+                    rootMessage(context.getStartupFailure()));
         });
     }
 
@@ -232,6 +306,11 @@ class RdgAutoConfigurationTest {
                 metadata.keySet());
         assertTrue(metadata.values().stream()
                 .allMatch(property -> !property.path("description").asString().isBlank()));
+        // The annotation processor writes the source type; the hand-written additional metadata has none.
+        assertTrue(metadata.values().stream()
+                .allMatch(property -> RdgProperties.class
+                        .getName()
+                        .equals(property.path("sourceType").asString())));
 
         assertEquals(
                 defaults.getLocale().toLanguageTag(),
@@ -310,6 +389,43 @@ class RdgAutoConfigurationTest {
         public int age;
     }
 
+    @Test
+    @DisplayName("user-provided RdgObjectFakerFactory bean overrides auto-configured one")
+    void userOverridesObjectFakerFactory() {
+        runner.withUserConfiguration(CustomFactoryConfiguration.class).run(context -> {
+            assertNull(context.getStartupFailure());
+            assertEquals(
+                    Set.of("customFactory"),
+                    context.getBeansOfType(RdgObjectFakerFactory.class).keySet());
+        });
+    }
+
+    @Test
+    @DisplayName("clock without clock-zone is in UTC, whatever the time zone of the JVM")
+    void clockWithoutZoneIsUtc() {
+        TimeZone previous = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"));
+        try {
+            runner.withPropertyValues("rdg.clock=2026-01-01T00:00:00Z").run(context -> {
+                GeneratorConfig config = context.getBean(GeneratorConfig.class);
+                assertEquals(ZoneId.of("UTC"), config.getClock().getZone());
+                assertEquals(
+                        Instant.parse("2026-01-01T00:00:00Z"), config.getClock().instant());
+            });
+        } finally {
+            TimeZone.setDefault(previous);
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class CustomFactoryConfiguration {
+
+        @Bean
+        RdgObjectFakerFactory customFactory(GeneratorConfig config) {
+            return new RdgObjectFakerFactory(config);
+        }
+    }
+
     @Configuration(proxyBeanMethods = false)
     static class CustomConfigConfiguration {
 
@@ -341,12 +457,9 @@ class RdgAutoConfigurationTest {
                 mergeRdgProperties(input, metadata);
             }
         }
-        try (InputStream input = RdgAutoConfigurationTest.class.getResourceAsStream(
-                "/META-INF/additional-spring-configuration-metadata.json")) {
-            assertNotNull(input, "Additional Spring configuration metadata must be packaged with the starter");
-            mergeRdgProperties(input, metadata);
-        }
-        assertFalse(metadata.isEmpty(), "Spring configuration metadata must be packaged with the starter");
+        // Only the generated metadata is read: it is what an IDE and Spring Boot's tooling use, and the
+        // annotation processor has merged the hand-written additional metadata, with the defaults, into it.
+        assertFalse(metadata.isEmpty(), "Spring configuration metadata must be generated with the starter");
         return metadata;
     }
 
@@ -355,15 +468,9 @@ class RdgAutoConfigurationTest {
         for (JsonNode property : properties) {
             String name = property.path("name").asString();
             if (name.startsWith("rdg.")) {
-                metadata.merge(name, property, RdgAutoConfigurationTest::mergeMetadata);
+                assertNull(metadata.put(name, property), "one metadata entry for " + name);
             }
         }
-    }
-
-    private static JsonNode mergeMetadata(JsonNode generated, JsonNode additional) {
-        ObjectNode merged = (ObjectNode) generated.deepCopy();
-        merged.setAll((ObjectNode) additional);
-        return merged;
     }
 
     @Test

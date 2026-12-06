@@ -18,6 +18,9 @@ dependencies {
     annotationProcessor(libs.spring.boot.configuration.processor)
 
     testImplementation(libs.spring.boot.starter.test)
+    // The tests run RdgExtension beside the SpringExtension of @RdgTest. Test scope only: the published POM
+    // does not name the JUnit module.
+    testImplementation(project(":junit"))
     // Jackson 3 (tools.jackson), the generation Spring Boot 4 auto-configures by default; the tests
     // read the packaged configuration metadata with it.
     testImplementation(libs.jackson.databind)

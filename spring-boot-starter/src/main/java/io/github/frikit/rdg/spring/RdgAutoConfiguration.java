@@ -18,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -188,34 +190,74 @@ public class RdgAutoConfiguration {
         }
 
         if (properties.getObjectMaxDepth() != null) {
-            builder.objectMaxDepth(properties.getObjectMaxDepth());
+            value("rdg.object-max-depth", properties.getObjectMaxDepth(), builder::objectMaxDepth);
         }
 
         if (properties.getObjectNullProbability() != null) {
-            builder.objectNullProbability(properties.getObjectNullProbability());
+            value("rdg.object-null-probability", properties.getObjectNullProbability(), builder::objectNullProbability);
         }
 
         if (properties.getMinStringLength() != null || properties.getMaxStringLength() != null) {
-            int min = properties.getMinStringLength() != null
-                    ? properties.getMinStringLength()
-                    : defaults.getMinStringLength();
-            int max = properties.getMaxStringLength() != null
-                    ? properties.getMaxStringLength()
-                    : defaults.getMaxStringLength();
-            builder.stringLength(min, max);
+            bounds(
+                    "rdg.min-string-length",
+                    properties.getMinStringLength(),
+                    defaults.getMinStringLength(),
+                    "rdg.max-string-length",
+                    properties.getMaxStringLength(),
+                    defaults.getMaxStringLength(),
+                    builder::stringLength);
         }
 
         if (properties.getMinCollectionSize() != null || properties.getMaxCollectionSize() != null) {
-            int min = properties.getMinCollectionSize() != null
-                    ? properties.getMinCollectionSize()
-                    : defaults.getMinCollectionSize();
-            int max = properties.getMaxCollectionSize() != null
-                    ? properties.getMaxCollectionSize()
-                    : defaults.getMaxCollectionSize();
-            builder.collectionSize(min, max);
+            bounds(
+                    "rdg.min-collection-size",
+                    properties.getMinCollectionSize(),
+                    defaults.getMinCollectionSize(),
+                    "rdg.max-collection-size",
+                    properties.getMaxCollectionSize(),
+                    defaults.getMaxCollectionSize(),
+                    builder::collectionSize);
         }
 
         return builder.build();
+    }
+
+    /** Sets one value, and names its property where the builder rejects it. */
+    private static <T> void value(String property, T value, Consumer<T> setter) {
+        try {
+            setter.accept(value);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid " + property + "=" + value + ": " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Sets a pair of bounds of which at least one is configured, with the default for the other. Where the
+     * builder rejects the pair, the failure names both properties and both values and says which is a default,
+     * because a bound that is valid alone can conflict with the default of the bound that is not set.
+     */
+    private static void bounds(
+            String minProperty,
+            Integer min,
+            int defaultMin,
+            String maxProperty,
+            Integer max,
+            int defaultMax,
+            BiConsumer<Integer, Integer> setter) {
+        try {
+            setter.accept(min != null ? min : defaultMin, max != null ? max : defaultMax);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(
+                    "Invalid " + bound(minProperty, min, defaultMin) + " and " + bound(maxProperty, max, defaultMax)
+                            + ": " + e.getMessage(),
+                    e);
+        }
+    }
+
+    private static String bound(String property, Integer value, int defaultValue) {
+        return value != null
+                ? property + "=" + value
+                : property + "=" + defaultValue + " (the default, as the property is not set)";
     }
 
     private static GenerationRecipe parseRecipe(String value) {
@@ -255,6 +297,18 @@ public class RdgAutoConfiguration {
     /**
      * Creates the provider hub used by application code and applies every
      * {@link RdgProviderCustomizer} bean once, in order, before the hub is published.
+     *
+     * <p>Every {@code ProviderHub.get(...)} call asks the factory that is registered under the name for a
+     * provider. A factory that builds a new provider from the configuration's root seed on every call, as
+     * the one of the built-in {@code person.email} does, restarts the same sequence on each lookup when
+     * {@code rdg.seed} or a recipe is set, and code that looks such a provider up for every value, such as
+     * {@code providers.get("person.email", Generator.class).generate()} in a request handler, returns the
+     * same value every time. Look a provider up once, keep it in a field, and call it for each value; the
+     * kept provider gives the sequence of the seed. A factory that an {@link RdgProviderCustomizer} registers
+     * decides this for itself: one that returns the same generator on every call, such as
+     * {@code config -> existingGenerator}, continues that generator across lookups, with or without a seed.
+     * The hub has no lookup that takes a stream name, so for a separate reproducible sequence per caller use
+     * {@link RdgObjectFakerFactory}'s named streams.
      *
      * @param config      generator configuration
      * @param customizers provider registrations to apply

@@ -29,7 +29,8 @@ this order of precedence:
 
 1. For a class scope only, the class's entry in `rdg.junit.class-recipe`.
 2. `rdg.junit.recipe`, parsed by core's `GenerationRecipe`, or `rdg.junit.seed`, a numeric seed. Setting both is a
-   configuration error.
+   configuration error, so the replay commands of a run whose environment has `RDG_JUNIT_SEED` start with
+   `env -u RDG_JUNIT_SEED`, and a run that took it from `rdg.junit.seed` names that setting as the one to remove.
 3. The nearest `@RdgSeed`: on the method, then the class, then the enclosing classes of a `@Nested` test. A
    `value` becomes `GeneratorConfig.builder().seed(long)`, and a `text` becomes `seed(String)`, core's string seed.
 4. Otherwise a seed drawn from a `java.util.Random` shared by the JVM, which the failure output reports.

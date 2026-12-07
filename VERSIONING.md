@@ -39,7 +39,7 @@ its replacement, and the [changelog](CHANGELOG.md) lists it. Before 1.0.0 a mino
 and the changelog lists the removal. Only the latest release is maintained, and fixes are not backported to earlier
 ones.
 
-No stable release exists yet; the first will be `0.1.0`.
+No version is released yet; the first release will be `0.1.0`.
 The repository development line is `0.1.0-SNAPSHOT`.
 
 ## Determinism

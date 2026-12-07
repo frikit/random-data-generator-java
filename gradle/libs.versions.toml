@@ -9,7 +9,7 @@ jackson = "3.3.0"
 spring-boot = "4.2.0"
 cyclonedx = "3.6.1"
 nmcp = "1.6.2"
-japicmp = "0.27.0"
+japicmp = "0.28.0"
 
 [libraries]
 # random-data-generator-core: the version comes from coreVersion in gradle.properties (build.gradle.kts), because

@@ -65,11 +65,12 @@ the JDK 21 build compiles them with `--release 17`, which rejects anything newer
   a line and a branch floor (`coverageFloors` in the root `build.gradle.kts`, carried over from kRandom 4.1.0). The
   gate prints each module's coverage. Raise a floor when you add tests; never lower one without a changelog entry
   that explains why. New code still needs behaviour tests.
-- **Public API compatibility**: a minor or patch release keeps the public API that [VERSIONING.md](VERSIONING.md)
-  defines. Once `apiBaselineVersion` names a release, `./gradlew checkApiCompatibility` compares each jar with that
-  release on Maven Central using japicmp. Additions pass; a removed or incompatibly changed declaration fails, one
-  line per declaration. Until the first release there is no baseline, and the check only says so. `check` and the
-  pre-commit gate run it. To retire API, deprecate it; see
+- **Public API compatibility**: a release keeps the public API that [VERSIONING.md](VERSIONING.md) defines, except a
+  major release from 1.0.0, or a minor release such as 0.2.0 before it, which lists each break. Once
+  `apiBaselineVersion` names a release, `./gradlew checkApiCompatibility` compares each jar with that release on Maven
+  Central using japicmp. Additions pass; a removed or incompatibly changed declaration fails, one line per
+  declaration. Until the first release there is no baseline, and the check only says so. `check` and the pre-commit
+  gate run it. To retire API, deprecate it; see
   [Public API compatibility](docs/release-runbook.md#public-api-compatibility).
 - **Module boundaries**: `scripts/verify_module_boundaries.sh` requires a unique JPMS module name for every published
   jar and rejects a package split across these jars and random-data-generator-core.

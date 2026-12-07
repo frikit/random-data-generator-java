@@ -10,9 +10,11 @@ meant to alter it. The user-facing policy is [VERSIONING.md](../../VERSIONING.md
 
 - **Seeded output.** With the same core, the same `@RdgSeed`, replay setting or set of `rdg.*` properties gives the
   same `GeneratorConfig`, and so the same values. A minor or patch release of these modules keeps that, so a seeded
-  test changes values only when it moves to a core release that changes them. Core's own promise is in its
+  test changes values only when it moves to a core release that changes them. Before 1.0.0 only a patch release
+  keeps them; a minor release such as 0.2.0 may change them. Core's own promise is in its
   [determinism guide](https://github.com/frikit/random-data-generator-core/blob/main/docs/development/determinism-and-compatibility.md).
-- **Replay.** A replay command that the JUnit extension printed replays with every later release of its major line.
+- **Replay.** A replay command that the JUnit extension printed replays with every later release of its major line
+  (from 1.0.0; before it, of its `0.N` line).
   The recipe format belongs to core; these modules accept it as `base64:` followed by URL-safe Base64 without
   padding, or as literal text with `\n` line separators, in `rdg.recipe`, `rdg.junit.recipe` and
   `rdg.junit.class-recipe`.
@@ -20,7 +22,8 @@ meant to alter it. The user-facing policy is [VERSIONING.md](../../VERSIONING.md
   `io.github.frikit.rdg.spring`, the JPMS names of the three jars, the `rdg.*` properties and bean names, the
   `rdg.junit.*` settings and their `RDG_JUNIT_*` variables, and the report entries `rdg.seed` and `rdg.recipe`. A
   minor or patch release only adds; removals and incompatible changes wait for a major release, after a deprecation
-  in a minor release that names the replacement.
+  in a minor release that names the replacement. Before 1.0.0 a patch release keeps the API, and a minor release such
+  as 0.2.0 may remove or change it, each change listed in the changelog.
 
 ## How the JUnit extension seeds a test
 
@@ -87,7 +90,7 @@ Everything above decides values. The usual causes:
 - **A new core setting** reaches users here only when a module exposes it. Expose it where its kind already is,
   with core's default, so that existing configurations stay the same.
 - **A change to existing output,** such as a new default, is a change for every user. Only a major release makes it,
-  and the changelog lists the values it affects.
+  or before 1.0.0 a minor release such as 0.2.0, and the changelog lists the values it affects.
 
 ## Public API
 
@@ -110,10 +113,11 @@ retyped property fails it too. It does not see everything:
 ### Removing or changing API
 
 1. In a minor release, deprecate it with `@Deprecated` and Javadoc that names the replacement, and list the
-   deprecation in the changelog.
-2. Remove it only in a major release. While `developmentVersion` is a major `N.0.0-SNAPSHOT`, every break that the
-   release plan names goes into `<module>/api/accepted-breaks-N.0.txt`, exactly as the check prints it, in the same
-   pull request. An unlisted break fails, and so does a listed break that no longer occurs. The
+   deprecation in the changelog. Before 1.0.0 the deprecation is optional.
+2. Remove it only in a major release, or before 1.0.0 in a minor release. While `developmentVersion` is a major
+   `N.0.0-SNAPSHOT`, or a `0.N.0-SNAPSHOT` before 1.0.0, every break that the release plan names goes into
+   `<module>/api/accepted-breaks-N.0.txt` or `<module>/api/accepted-breaks-0.N.txt`, exactly as the check prints it,
+   in the same pull request. An unlisted break fails, and so does a listed break that no longer occurs. The
    [release runbook](../release-runbook.md#accepted-breaks) describes the files and how they are deleted after the
    release.
 3. List the removal under `### Removed` in the changelog, with what users move to.

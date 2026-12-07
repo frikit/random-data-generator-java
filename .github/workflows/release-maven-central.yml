@@ -6,7 +6,7 @@ on:
       version:
         description: "SemVer release version (example: 1.0.0)"
         required: true
-        default: "1.0.0"
+        default: "0.1.0"
       publishingType:
         description: "Central Portal publishing type"
         required: true

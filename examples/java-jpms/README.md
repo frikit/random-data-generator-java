@@ -13,5 +13,5 @@ object generation) are verified in random-data-generator-core.
 Run it through `../../scripts/verify_examples_local.sh`, or after publishing the requested version to Maven local:
 
 ```bash
-../../gradlew -PrdgVersion=1.0.0-SNAPSHOT verifyJpms
+../../gradlew -PrdgVersion=0.1.0-SNAPSHOT verifyJpms
 ```

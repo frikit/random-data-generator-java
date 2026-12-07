@@ -2,17 +2,27 @@
 
 random-data-generator-java publishes `io.github.frikit:random-data-generator-junit`,
 `io.github.frikit:random-data-generator-jackson` and `io.github.frikit:random-data-generator-spring-boot-starter`
-with `MAJOR.MINOR.PATCH` version numbers and follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) from
-its first release, 1.0.0:
+with `MAJOR.MINOR.PATCH` version numbers. The first release is 0.1.0.
+
+Before 1.0.0:
+
+- A **minor** release, such as 0.2.0, may remove public API or change it incompatibly, may change seeded output,
+  and may raise the minimum Java, JUnit, Jackson or Spring Boot version; the [changelog](CHANGELOG.md) lists each
+  such change.
+- A **patch** release, such as 0.1.1, only fixes bugs.
+
+From 1.0.0 the modules follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html):
 
 - A **major** release, such as 2.0.0, is the only kind that removes public API, changes it incompatibly, or
   raises the minimum Java, JUnit, Jackson or Spring Boot version.
 - A **minor** release, such as 1.1.0, adds features and keeps existing public API and behavior compatible.
 - A **patch** release, such as 1.0.1, only fixes bugs.
 
-Until 1.0.0 nothing is promised: the API and seeded output may change in any commit. These modules version on their
-own, apart from [random-data-generator-core](https://github.com/frikit/random-data-generator-core): the 1.x line
-depends on core 1.x, and each GitHub Release names the core version that it was built and tested with.
+Below, a major line is a major version from 1.0.0, such as 1.x, and a `0.N` line before it, such as 0.2.0 and its
+patch releases. Before the first release the development line can still change in any commit. These modules version
+on their own, apart from [random-data-generator-core](https://github.com/frikit/random-data-generator-core): from
+1.0.0 the 1.x line depends on core 1.x, and each GitHub Release names the core version that it was built and tested
+with.
 
 The public API is:
 
@@ -24,12 +34,13 @@ The public API is:
 - the replay commands that the JUnit extension prints, so a command that a release printed replays with every later
   release of its major line.
 
-Public API is deprecated in a minor release before a major release removes it: the deprecation names its
-replacement, and the [changelog](CHANGELOG.md) lists it. Only the latest release is maintained, and fixes are not
-backported to earlier ones.
+From 1.0.0, public API is deprecated in a minor release before a major release removes it: the deprecation names
+its replacement, and the [changelog](CHANGELOG.md) lists it. Before 1.0.0 a minor release may remove it directly,
+and the changelog lists the removal. Only the latest release is maintained, and fixes are not backported to earlier
+ones.
 
-No stable release exists yet; the first will be `1.0.0`.
-The repository development line is `1.0.0-SNAPSHOT`.
+No stable release exists yet; the first will be `0.1.0`.
+The repository development line is `0.1.0-SNAPSHOT`.
 
 ## Determinism
 
@@ -38,9 +49,10 @@ The values come from core, so its
 applies: within a release, the same seed and configuration always produce the same output. These modules draw no
 values of their own: the JUnit extension picks a fresh seed for an unpinned run and reports it, and derives each
 test's `GeneratorConfig` from that seed or from the one that `@RdgSeed` or a replay command gives; the starter builds
-its `GeneratorConfig` from the `rdg.*` properties. A minor or patch release of
-these modules keeps the seed and configuration that a test or a set of properties gives, so a seeded test changes
-values only when it moves to a core release that changes them.
+its `GeneratorConfig` from the `rdg.*` properties. A release of
+these modules within a major line keeps the seed and configuration that a test or a set of properties gives, so a
+seeded test changes values only when it moves to a core release that changes them. Before 1.0.0, a minor release may
+change them, and the changelog lists each such change.
 
 ## Platform requirements
 

@@ -35,8 +35,8 @@ coordinates, a new package, `io.github.frikit.rdg`, and new names; [CHANGELOG.md
 
 ## Current status
 
-- No version is released yet; the first release will be `1.0.0`. Until then the API and seeded output may change;
-  current repository development line: `1.0.0-SNAPSHOT`.
+- No version is released yet; the first release will be `0.1.0`. Until then the API and seeded output may change;
+  current repository development line: `0.1.0-SNAPSHOT`.
 - Every published module runs on Java 17 or later; building the repository needs JDK 21 or later.
 - Until random-data-generator-core is on Maven Central, the modules build against the core commit that
   `coreRevision` in [gradle.properties](gradle.properties) names: `scripts/install_core.sh` builds that commit and
@@ -56,14 +56,14 @@ Module coordinates (group `io.github.frikit`):
 | `io.github.frikit:random-data-generator-jackson` | `io.github.frikit.rdg.jackson` (automatic module) |
 | `io.github.frikit:random-data-generator-spring-boot-starter` | `io.github.frikit.rdg.spring.boot.starter` (automatic module) |
 
-Each module brings `random-data-generator-core` through its API dependency; the 1.x line of these modules depends on
-core 1.x. The coordinates below are those of the coming first release.
+Each module brings `random-data-generator-core` through its API dependency; from 1.0.0 the 1.x line of these modules
+depends on core 1.x. The coordinates below are those of the coming first release.
 
 ```kotlin
 dependencies {
-    testImplementation("io.github.frikit:random-data-generator-junit:1.0.0")
-    implementation("io.github.frikit:random-data-generator-jackson:1.0.0")
-    implementation("io.github.frikit:random-data-generator-spring-boot-starter:1.0.0")
+    testImplementation("io.github.frikit:random-data-generator-junit:0.1.0")
+    implementation("io.github.frikit:random-data-generator-jackson:0.1.0")
+    implementation("io.github.frikit:random-data-generator-spring-boot-starter:0.1.0")
 }
 ```
 
@@ -71,7 +71,7 @@ dependencies {
 <dependency>
   <groupId>io.github.frikit</groupId>
   <artifactId>random-data-generator-junit</artifactId>
-  <version>1.0.0</version>
+  <version>0.1.0</version>
   <scope>test</scope>
 </dependency>
 ```
@@ -181,9 +181,11 @@ floor of each module. See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGE
 
 ## Versioning
 
-These modules follow Semantic Versioning from their first release, on their own: only a major release removes or
-breaks public API, and minor and patch releases keep seeded output the same unless a fix restores a documented
-contract. [VERSIONING.md](VERSIONING.md) defines the public API and the platform requirements; check the
+These modules version on their own. The first release is 0.1.0: before 1.0.0 a minor release, such as 0.2.0, may
+break public API and change seeded output, and the changelog lists each such change; a patch release, such as 0.1.1,
+only fixes bugs. From 1.0.0 they follow Semantic Versioning: only a major release removes or breaks public API, and
+minor and patch releases keep seeded output the same unless a fix restores a documented contract.
+[VERSIONING.md](VERSIONING.md) defines the public API and the platform requirements; check the
 [changelog](CHANGELOG.md) before upgrading.
 
 ## Getting help

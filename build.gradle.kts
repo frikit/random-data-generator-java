@@ -194,8 +194,8 @@ tasks.register("verifyReleaseSboms") {
 // - Java modules: japicmp compares the jar with the released jar from Maven Central, together with the
 //   dependency classpath of each, limited to public and protected API in the one public-API package of each
 //   module. The JPMS module name must stay, and so must the export of that package.
-// During a major line each check subtracts the breaks that <module>/api/accepted-breaks-N.0.txt accepts
-// (see acceptedBreaksVerdict below).
+// During a major line, or a 0.N line before 1.0.0, each check subtracts the breaks that the line's
+// <module>/api/accepted-breaks-N.0.txt or accepted-breaks-0.N.txt accepts (see acceptedBreaksVerdict below).
 // Before the first release apiBaselineVersion is empty: there is no released API to protect, so
 // checkApiCompatibility only says so, and the first release sets it (docs/release-runbook.md).
 val apiBaselineVersion = providers.gradleProperty("apiBaselineVersion").getOrElse("")
@@ -212,19 +212,28 @@ check(javaApiModules == jarModules) {
 }
 val apiCompatibilityAdvice =
     "To fix it, keep each $apiBaselineVersion declaration as it was: retire one by deprecating it and naming its " +
-        "replacement (only a major release removes it), and give a method added to an interface or abstract class " +
-        "an implementation (docs/release-runbook.md, Public API compatibility)."
+        "replacement (only a major release, or before 1.0.0 a 0.N minor release, removes it), and give a method " +
+        "added to an interface or abstract class an implementation (docs/release-runbook.md, Public API " +
+        "compatibility)."
 
 // Accepted breaks (docs/release-runbook.md, Accepted breaks): while the development line is a major
-// N.0.0-SNAPSHOT, <module>/api/accepted-breaks-N.0.txt lists the intended breaks of that major release, one
-// per line exactly as the check reports it; blank lines and lines that start with '#' are ignored. The
-// check subtracts the listed breaks and fails on an unlisted one, on a listed one that no longer occurs,
-// and on any accepted-breaks file while the line is not a major N.0.0-SNAPSHOT, so a minor or patch
-// release breaks nothing. The line is developmentVersion, not the build version: a release build of the
-// major release (-PreleaseVersion=N.0.0) still checks its accepted breaks against the last release.
+// N.0.0-SNAPSHOT, <module>/api/accepted-breaks-N.0.txt lists the intended breaks of that major release, and
+// before 1.0.0, while it is a 0.N.0-SNAPSHOT, <module>/api/accepted-breaks-0.N.txt lists those of that minor
+// release (N >= 1 in both). Each file names one break per line exactly as the check reports it; blank lines
+// and lines that start with '#' are ignored. The check subtracts the listed breaks and fails on an unlisted
+// one, on a listed one that no longer occurs, and on any accepted-breaks file while the line is neither, so a
+// patch release, and from 1.0.0 a minor release, breaks nothing. The line is developmentVersion, not the
+// build version: a release build of that release (-PreleaseVersion=N.0.0 or 0.N.0) still checks its accepted
+// breaks against the last release.
 val developmentVersion = providers.gradleProperty("developmentVersion").get()
-val acceptedBreaksLine = Regex("""(\d+)\.0\.0-SNAPSHOT""").matchEntire(developmentVersion)?.groupValues?.get(1)
-val acceptedBreaksFileName = acceptedBreaksLine?.let { major -> "accepted-breaks-$major.0.txt" }
+
+// The line whose release may break the baseline's API, as "N.0" or "0.N", or null for any other line.
+val acceptedBreaksLine =
+    Regex("""(?:([1-9]\d*)\.0|0\.([1-9]\d*))\.0-SNAPSHOT""").matchEntire(developmentVersion)?.let { match ->
+        val (major, minor) = match.destructured
+        if (major.isNotEmpty()) "$major.0" else "0.$minor"
+    }
+val acceptedBreaksFileName = acceptedBreaksLine?.let { line -> "accepted-breaks-$line.txt" }
 
 fun acceptedBreaksDirectory(moduleName: String): File =
     project(":$moduleName")
@@ -264,8 +273,9 @@ fun acceptedBreaksVerdict(
     files.filter { file -> file != expected }.forEach { file ->
         sections +=
             if (expected == null) {
-                "${file.relativeTo(rootDir)} exists, but the development line $developmentVersion is not a major " +
-                    "N.0.0-SNAPSHOT: only a major release may break the $apiBaselineVersion public API. " +
+                "${file.relativeTo(rootDir)} exists, but the development line $developmentVersion is neither a " +
+                    "major N.0.0-SNAPSHOT nor a 0.N.0-SNAPSHOT: only a major release, or before 1.0.0 a 0.N " +
+                    "minor release, may break the $apiBaselineVersion public API. " +
                     "Delete the file (docs/release-runbook.md, Accepted breaks)."
             } else {
                 "${file.relativeTo(rootDir)} does not belong to the development line $developmentVersion, whose " +

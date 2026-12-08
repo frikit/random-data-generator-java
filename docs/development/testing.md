@@ -78,8 +78,8 @@ each failure against core's changelog:
 while iterating; run the full gate before every commit.
 
 CI (`.github/workflows/continuous-integration-workflow.yml`) runs the same checks split into jobs: the build with the
-tests and coverage on Java 17, 21 and 25 (the Java 25 job starts without a Gradle cache), the API check, and the
-consumer examples. Each job installs the pinned core from a clone of GitHub.
+tests and coverage on Java 17, 21 and 25 (the Java 25 job starts without a Gradle cache), the API check with
+its self-test, and the consumer examples. Each job installs the pinned core from a clone of GitHub.
 
 ## When the gate fails
 

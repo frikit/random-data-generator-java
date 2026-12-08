@@ -158,6 +158,13 @@ jobs:
       - name: Check the public API against the apiBaselineVersion release
         run: ./gradlew checkApiCompatibility --continue --console=plain --max-workers=1 --no-daemon
 
+      # Before the first release the step above compares nothing, and afterwards it never meets a break.
+      # This runs the same check against a baseline published to a temporary repository: once unchanged,
+      # once with a class and a JPMS module name that the build lacks, and then with the accepted-breaks
+      # files of 0.N, major, patch and minor development lines.
+      - name: Check that the public API check resolves a published baseline and reports a break
+        run: ./scripts/verify_api_compatibility_check.sh
+
       # Only main saves, so a pull request never fills a cache that later runs restore.
       - name: Save the Gradle cache
         if: github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'

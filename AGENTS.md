@@ -69,8 +69,9 @@ line** (from 1.0.0; before it, within a `0.N` line). Most rules below exist to p
   the checkout. `RDG_CORE_REINSTALL=1` builds it again.
 - **Outside the repository:** `scripts/install_core.sh` and `scripts/verify_examples_local.sh` write to
   `~/.m2/repository`, which every checkout and worktree of the family shares. Never run two of them at once.
-- **How long:** the full gate takes seconds when the Gradle build cache holds every task, and a few minutes after a
-  change to a module (CI's test job takes 2 to 3); `scripts/verify_examples_local.sh` about two more.
+- **How long:** the full gate takes under a minute when the Gradle build cache holds every task, about 20 seconds of
+  it the self-test of the API check, whose checks always run; and a few minutes after a change to a module (CI's test
+  job takes 2 to 3); `scripts/verify_examples_local.sh` about two more.
 
 ## Repository layout
 
@@ -101,7 +102,7 @@ export JAVA_HOME=/path/to/jdk-21            # the build needs JDK 21+; the code 
 ./scripts/install_core.sh                   # core at coreRevision into Maven local; the build needs it
 ./gradlew :junit:test --tests '*RdgExtensionTest'   # iterate on one test class
 ./gradlew spotlessApply                     # format Java, Gradle scripts and docs
-./scripts/pre_commit_check.sh --fast        # quicker loop: no SBOMs, cached tests
+./scripts/pre_commit_check.sh --fast        # quicker loop: no SBOMs, no API check self-test, cached tests
 ./scripts/pre_commit_check.sh               # the full gate; required before every commit
 ./gradlew checkApiCompatibility             # public API against the baseline release
 ```

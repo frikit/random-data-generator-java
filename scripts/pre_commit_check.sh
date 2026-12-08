@@ -1,10 +1,10 @@
 #!/bin/bash
 # Run the local quality gate: the pinned core, formatting and license headers, documentation checks,
-# compilation, module boundaries, public API compatibility, release SBOMs, Javadoc, tests, and the
-# coverage floor of each module.
+# compilation, module boundaries, public API compatibility and a self-test of its check, release SBOMs,
+# Javadoc, tests, and the coverage floor of each module.
 # Usage: ./scripts/pre_commit_check.sh [--fast]
 #   --fast  Iteration mode: reuse up-to-date test results instead of forcing a rerun, and skip
-#           SBOM validation. Run the full gate before pushing.
+#           SBOM validation and the self-test of the public API check. Run the full gate before pushing.
 # Exit code: 0 = all passed, non-zero = something failed.
 
 set -euo pipefail
@@ -47,7 +47,7 @@ skip() { echo; echo "==> Skipped in --fast mode: $*"; }
 # ── Steps ─────────────────────────────────────────────────────────────────────
 
 if [ "${FAST}" = true ]; then
-    echo "Fast mode: reusing up-to-date test results; skipping SBOM validation."
+    echo "Fast mode: reusing up-to-date test results; skipping SBOM validation and the self-test of the public API check."
 fi
 
 step "Verify Java runtime"
@@ -149,6 +149,22 @@ elif step "Verify public API compatibility with ${API_BASELINE_VERSION}" \
 else
     fail "Public API compatibility failed — see the changes listed above and build/reports/api-compatibility"
     exit 1
+fi
+
+# The check above compares nothing before the first release, and afterwards never meets a break. This runs it
+# against a baseline published to a temporary repository: once unchanged, once with a class and a JPMS module
+# name that the junit module lacks, and then with the accepted-breaks files of 0.N, major, patch and minor
+# development lines.
+if [ "${FAST}" = true ]; then
+    skip "self-test of the public API check"
+else
+    step "Verify that the public API check resolves a published baseline and reports a break"
+    if bash "${REPO_ROOT}/scripts/verify_api_compatibility_check.sh"; then
+        ok "The public API check accepts an unchanged API, reports a removed class and a changed JPMS module name, and accepts only the listed breaks of a 0.N or major line"
+    else
+        fail "The public API check does not work against a published baseline — see the output above"
+        exit 1
+    fi
 fi
 
 if [ "${FAST}" = true ]; then

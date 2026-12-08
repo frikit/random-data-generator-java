@@ -2,8 +2,9 @@
 
 # The shape of a Central Portal token's username, in the release runbook's table of secrets.
 name VfPXaR
-# A file that a major release line creates; none exists while the line is 1.x.
+# Files that a major line or a 0.N line creates; none exists while the development line is 0.1.0-SNAPSHOT.
 name junit/api/accepted-breaks-2.0.txt
+name junit/api/accepted-breaks-0.2.txt
 
 # Templates and the file that only imports AGENTS.md.
 unlisted .github/*

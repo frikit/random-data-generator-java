@@ -24,8 +24,9 @@ Bulleted list of the meaningful changes. Group by module if relevant
 - [ ] Public-API changes are reflected in `README.md`, the Javadoc, and
       `CHANGELOG.md` `[Unreleased]`.
 - [ ] Public-API changes follow [VERSIONING.md](../VERSIONING.md): nothing is removed or changed
-      incompatibly outside a major release, deprecations name their replacement, and existing seeded
-      output changes only to restore a documented contract.
+      incompatibly outside a major release (before 1.0.0, a minor release such as 0.2.0), deprecations
+      name their replacement, and existing seeded output changes only to restore a documented contract
+      or in such a release.
 - [ ] No committed credentials, tokens, or `org.gradle.java.home` overrides.
 
 ## Related

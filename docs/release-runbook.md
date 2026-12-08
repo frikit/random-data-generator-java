@@ -27,15 +27,17 @@ validation will pass.
 
 ## Cutting a release
 
-1. **Decide the version.** SemVer, as [VERSIONING.md](../VERSIONING.md) defines it: a major release for removed or
+1. **Decide the version,** as [VERSIONING.md](../VERSIONING.md) defines it. The first release is `0.1.0`. Before
+   1.0.0, a minor release, such as `0.2.0`, for removed or incompatibly changed public API or changed seeded output,
+   and a patch release, such as `0.1.1`, for fixes only. From 1.0.0, SemVer: a major release for removed or
    incompatibly changed public API, a minor release for compatible additions, and a patch release for fixes only;
-   for example `1.1.0`. Confirm the `[Unreleased]` section in `CHANGELOG.md` is final. A minor or patch release needs
-   a passing `./gradlew checkApiCompatibility`; see [Public API compatibility](#public-api-compatibility).
+   for example `1.1.0`. Confirm the `[Unreleased]` section in `CHANGELOG.md` is final. Every release needs a passing
+   `./gradlew checkApiCompatibility`; see [Public API compatibility](#public-api-compatibility).
 2. **Build on a released core.** The modules must depend on a random-data-generator-core release from Maven Central,
    never on a development build, and `scripts/verify_release_facts.sh` fails the release otherwise. If
    `coreVersion` in `gradle.properties` still contains `-dev.`, land one pull request on `main` first that:
-   - sets `coreVersion` to a core release of the major line that [VERSIONING.md](../VERSIONING.md) names, built
-     from the pinned `coreRevision` or a later commit of core's `main`;
+   - sets `coreVersion` to a core release (from 1.0.0, of the major line that [VERSIONING.md](../VERSIONING.md)
+     names), built from the pinned `coreRevision` or a later commit of core's `main`;
    - sets the same version as the default core version of `examples/java-gradle-integrations/build.gradle.kts` and
      `examples/java-maven-integrations/pom.xml`;
    - removes the `<trust>` entry for `random-data-generator-core` from `gradle/verification-metadata.xml`, with its
@@ -81,12 +83,13 @@ validation will pass.
 
 ## Public API compatibility
 
-[VERSIONING.md](../VERSIONING.md) defines the public API, and a minor or patch release keeps all of it.
-`./gradlew checkApiCompatibility --continue` compares every published jar with the release that
-`apiBaselineVersion` in `gradle.properties` names. `check`, the pre-commit gate, the CI job **Public API
-Compatibility**, the release rehearsal, and the release workflow run it. Before the first release the property is
-empty, and the check only reports that there is nothing to compare. During a major line, each module's reviewed list
-of the major release's intended breaks is subtracted; see [Accepted breaks](#accepted-breaks).
+[VERSIONING.md](../VERSIONING.md) defines the public API. A minor or patch release keeps all of it from 1.0.0, and
+before 1.0.0 a patch release does. `./gradlew checkApiCompatibility --continue` compares every published jar with
+the release that `apiBaselineVersion` in `gradle.properties` names. `check`, the pre-commit gate, the CI job
+**Public API Compatibility**, the release rehearsal, and the release workflow run it. Before the first release the
+property is empty, and the check only reports that there is nothing to compare. During a major line, or a `0.N` line
+before 1.0.0, each module's reviewed list of the intended breaks of the line's first release is subtracted; see
+[Accepted breaks](#accepted-breaks).
 
 japicmp compares each jar with the released jar from Maven Central and fails on any binary- or source-incompatible
 change to public or protected API in the module's package: `io.github.frikit.rdg.junit`, `io.github.frikit.rdg.jackson`
@@ -97,20 +100,20 @@ property fails too. The full reports are in `build/reports/api-compatibility/<mo
 A failure names each broken declaration on its own line:
 
 ```text
-random-data-generator-spring-boot-starter breaks the 1.0.0 public API (1 incompatible change):
+random-data-generator-spring-boot-starter breaks the 0.1.0 public API (1 incompatible change):
   io.github.frikit.rdg.spring.RdgProperties#setSeed(java.lang.Long): METHOD_REMOVED (breaks binary and source)
 ```
 
-During a major line, the failure also names the module's accepted-breaks file. What to do:
+During a major or `0.N` line, the failure also names the module's accepted-breaks file. What to do:
 
 - **An addition** passes; list it under Added in the changelog. A method added to an interface or abstract class
   that users implement, such as `RdgProviderCustomizer`, needs a default implementation, or the check reports it.
-- **A deprecation** is how a minor release retires API: keep the declaration, mark it `@Deprecated` with a
+- **A deprecation** is how a minor release retires API from 1.0.0: keep the declaration, mark it `@Deprecated` with a
   `@deprecated` tag that names the replacement, and list it under Deprecated in the changelog. The check passes.
-- **A removal or an incompatible change** fails; restore the baseline declaration. Only a major release removes or
-  changes public API: during a major line, a break that the major release's plan names is listed as
-  [Accepted breaks](#accepted-breaks) describes, and the baseline stays at the last release of the previous major
-  line until the major release ships.
+- **A removal or an incompatible change** fails; restore the baseline declaration. Only a major release, or before
+  1.0.0 a minor release such as `0.2.0`, removes or changes public API: while the development line is that release's,
+  a break that its plan names is listed as [Accepted breaks](#accepted-breaks) describes, and the baseline stays at
+  the last release of the previous line until the release ships.
 - japicmp rejects an element added to a Java annotation, such as `@RdgSeed`, even when it has a default value; give
   the new setting another form, such as a new annotation.
 
@@ -127,27 +130,33 @@ After each release the baseline moves to it; see [Post-release](#post-release).
 
 ### Accepted breaks
 
-A major release is the only one that may break the public API, and only where its plan says so. While
-`developmentVersion` is a major `N.0.0-SNAPSHOT`, each module may have `<module>/api/accepted-breaks-N.0.txt`, such
-as `junit/api/accepted-breaks-2.0.txt`. The baseline stays at the last release of the previous major line, and the
-check subtracts the breaks that the file lists:
+A major release, or before 1.0.0 a minor release that opens a `0.N` line, is the only one that may break the public
+API, and only where its plan says so. Each module may have an accepted-breaks file named after the development line:
+
+- while `developmentVersion` is a major `N.0.0-SNAPSHOT`, `<module>/api/accepted-breaks-N.0.txt`, such as
+  `junit/api/accepted-breaks-2.0.txt`;
+- while it is a `0.N.0-SNAPSHOT` before 1.0.0, `<module>/api/accepted-breaks-0.N.txt`, such as
+  `junit/api/accepted-breaks-0.2.txt`.
+
+The baseline stays at the last release of the previous line, and the check subtracts the breaks that the file lists:
 
 - Each line names one break exactly as the check prints it; leading and trailing spaces are ignored, so the lines of
   a failure can be pasted as they are. Blank lines and lines that start with `#` are ignored; put the reason above
   each entry, since entries contain `#`.
 - The check fails on an unlisted break, on an entry that no break matches any more, and on an entry listed twice,
   so the file always lists exactly the module's breaks, the JPMS module-name and package-export lines included.
-- It fails on any `accepted-breaks-*.txt` while `developmentVersion` is not a major `N.0.0-SNAPSHOT`, and on one for
-  another major line, so no minor or patch release ships a break. The release build of `N.0.0`
-  (`-PreleaseVersion=N.0.0`) still accepts the listed breaks, because the line is read from `developmentVersion`.
+- It fails on any `accepted-breaks-*.txt` while `developmentVersion` is neither a major `N.0.0-SNAPSHOT` nor a
+  `0.N.0-SNAPSHOT`, and on one for another line, so no patch release, and from 1.0.0 no minor release, ships a break.
+  The release build of that line (`-PreleaseVersion=N.0.0` or `-PreleaseVersion=0.N.0`) still accepts the listed
+  breaks, because the line is read from `developmentVersion`.
 
 To add an entry, make the break in the pull request that implements the plan item, run
 `./gradlew checkApiCompatibility --continue`, paste each line it lists into the module's file under a comment that
 gives the reason, list the change in the changelog under Removed or Changed, and run the check again. Review approves
 each entry as one that the plan names. Reverting a break means deleting its entry too.
 
-When the major release ships, its close-out moves the baseline to `N.0.0` and deletes every accepted-breaks file;
-see [Post-release](#post-release).
+When that release ships, its close-out moves the baseline to it and deletes every accepted-breaks file; see
+[Post-release](#post-release).
 
 ## Release rehearsal and recovery
 
@@ -224,10 +233,11 @@ a new build signs and describes other files than the ones Maven Central holds.
   `gh attestation verify --repo frikit/random-data-generator-java <jar>`. Then run
   `./scripts/verify_documentation_facts.sh` and `./gradlew checkApiCompatibility`; the published install guidance
   stays unchanged.
-- After a major release `N.0.0`, the same commit deletes every `<module>/api/accepted-breaks-N.0.txt`: against the
-  `N.0.0` baseline each entry would be stale, and on the next development line the check rejects the files. When a
-  commit opens a major line by setting `developmentVersion` to `N.0.0-SNAPSHOT`, it may add an empty
-  `<module>/api/accepted-breaks-N.0.txt` with a header comment to each module.
+- After a major release `N.0.0`, or a `0.N.0` before 1.0.0, the same commit deletes every
+  `<module>/api/accepted-breaks-N.0.txt` or `<module>/api/accepted-breaks-0.N.txt`: against the new baseline each
+  entry would be stale, and on the next development line the check rejects the files. When a commit opens such a line
+  by setting `developmentVersion` to `N.0.0-SNAPSHOT` or `0.N.0-SNAPSHOT`, it may add an empty accepted-breaks file
+  of that line with a header comment to each module.
 - The user guides of these modules are in random-data-generator-core's documentation site. If the coordinates they
   show are not the new version, update them with a pull request to core before announcing the release broadly.
 

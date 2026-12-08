@@ -9,7 +9,7 @@ as `io.github.frikit:random-data-generator-*`. This repository holds its Java in
 Jackson 3 module and the Spring Boot starter. The generators, configuration and seeding live in
 [random-data-generator-core](https://github.com/frikit/random-data-generator-core). Users rely on two promises above
 all: **the same seed and configuration give the same values**, and **the public API stays compatible within a major
-line**. Most rules below exist to protect those two promises.
+line** (from 1.0.0; before it, within a `0.N` line). Most rules below exist to protect those two promises.
 
 ## Rules that are never negotiable
 
@@ -129,8 +129,8 @@ once.
 - [ ] The full `./scripts/pre_commit_check.sh` passes on the final commit.
 - [ ] New behaviour has tests through public API; each module still meets its coverage floor.
 - [ ] Seeded output is unchanged, or the change is approved and listed in the changelog with the values it affects.
-- [ ] Public API is unchanged, or every change is an approved addition (and, in a major line, every break is listed
-      as the [API section](docs/development/determinism-and-compatibility.md) describes).
+- [ ] Public API is unchanged, or every change is an approved addition (and, on a `0.N.0` or major `N.0.0` development
+      line, every break is listed as the [API section](docs/development/determinism-and-compatibility.md) describes).
 - [ ] `CHANGELOG.md`, Javadoc and the affected docs are updated.
 - [ ] No new dependency, unless the owner approved it and its checksums are recorded.
 - [ ] Commit messages and the pull request follow rule 1 and rule 2.
@@ -150,10 +150,10 @@ Eight repositories under [github.com/frikit](https://github.com/frikit), checked
 | [random-data-generator-kotlin-examples](https://github.com/frikit/random-data-generator-kotlin-examples) | Showcase projects in Kotlin | core, kotlin |
 | [random-data-generator-scala-examples](https://github.com/frikit/random-data-generator-scala-examples) | Showcase projects in Scala | core, scala |
 
-Until the 1.0.0 releases, a repository builds against pinned commits of the ones it names, as `1.0.0-dev.<sha12>`
-versions that its install scripts build. A change that crosses repositories lands in this order: core first, then
-each repository moves its pin to the merged commit (java before kotlin), the benchmarks and `-examples` repositories
-last. The user guides of every module are on the [documentation site](https://frikit.github.io/random-data-generator-core/).
+Until a repository is on Maven Central, the repositories that build against it pin one of its merged commits, as a
+`0.1.0-dev.<sha12>` version that the install scripts build. A change that crosses repositories lands in this order:
+core first, then each repository moves its pin to the merged commit (java before kotlin), the benchmarks and
+`-examples` repositories last. The user guides of every module are on the [documentation site](https://frikit.github.io/random-data-generator-core/).
 
 ## When you are stuck
 

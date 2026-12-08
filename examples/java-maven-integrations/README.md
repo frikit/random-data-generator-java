@@ -18,5 +18,5 @@ This example verifies that published integration artifacts are consumable from a
 It is executed by `../../scripts/verify_examples_local.sh` after the repository modules are published to Maven local.
 
 ```bash
-mvn -Drdg.version=1.0.0-SNAPSHOT test
+mvn -Drdg.version=0.1.0-SNAPSHOT test
 ```

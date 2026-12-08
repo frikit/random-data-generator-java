@@ -4,7 +4,7 @@ This folder contains test-based consumer builds of the three modules that this r
 `io.github.frikit:random-data-generator-junit`, `random-data-generator-jackson` and
 `random-data-generator-spring-boot-starter`. The examples that use core alone live in random-data-generator-core.
 
-Default example version: `1.0.0-SNAPSHOT`
+Default example version: `0.1.0-SNAPSHOT`
 
 The Gradle and Maven integration examples also name random-data-generator-core, which versions on its own; their
 default is `coreVersion` from `gradle.properties`. The scripts pass the versions under test instead of editing the

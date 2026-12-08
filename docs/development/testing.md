@@ -85,7 +85,7 @@ consumer examples. Each job installs the pinned core from a clone of GitHub.
 | Step | Usual cause | Fix |
 | --- | --- | --- |
 | JDK check | `JAVA_HOME` is not JDK 21+ | Point `JAVA_HOME` at a JDK 21 or later. |
-| Core install | `coreVersion` is not `1.0.0-dev.` plus the first 12 characters of `coreRevision`, the commit is not on core's `main`, or core's own build failed | Fix the two properties together; push the core commit to core's `main` first. |
+| Core install | `coreVersion` is not `0.1.0-dev.` plus the first 12 characters of `coreRevision`, the commit is not on core's `main`, or core's own build failed | Fix the two properties together; push the core commit to core's `main` first. |
 | Gradle stops: Maven local has no core built from `coreRevision` | The core jar is missing or was installed some other way | Run `./scripts/install_core.sh`; `RDG_CORE_REINSTALL=1` rebuilds it. |
 | Formatting | Unformatted code or docs | The gate already rewrote it; review and commit the result. |
 | Markdown links | A relative link to a file that does not exist | Fix the path. Anchors are not checked, so check them by eye. |

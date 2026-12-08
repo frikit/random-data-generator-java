@@ -67,13 +67,14 @@ each failure against core's changelog:
    pinned build inputs (`verify_build_input_pins.sh`);
 5. compiles main and test code, then checks module boundaries (`verify_module_boundaries.sh`);
 6. runs the public API check (`checkApiCompatibility`), which downloads the baseline jars, or skips it while
-   `apiBaselineVersion` is empty;
+   `apiBaselineVersion` is empty, and then checks the check itself against a baseline published to a temporary
+   repository (`verify_api_compatibility_check.sh`);
 7. generates and validates the release SBOMs (`verifyReleaseSboms`);
 8. builds the Javadoc of the published modules;
 9. runs every test, forced to rerun;
 10. verifies the coverage floors, prints the coverage table, and only then fails if a module is under its floor.
 
-`--fast` skips the SBOMs and reuses up-to-date test results. It still installs core and rewrites formatting. Use it
+`--fast` skips the SBOMs and the self-test of the API check, and reuses up-to-date test results. It still installs core and rewrites formatting. Use it
 while iterating; run the full gate before every commit.
 
 CI (`.github/workflows/continuous-integration-workflow.yml`) runs the same checks split into jobs: the build with the
@@ -95,6 +96,7 @@ consumer examples. Each job installs the pinned core from a clone of GitHub.
 | Compilation | Java 18+ API in a module, or a core API that changed with the pin | Use Java 17 API; follow core's changelog. |
 | Module boundaries | A package in two published jars, or in a jar and core | Keep each package in one module. |
 | API check | A removed or changed public declaration | Restore it, or follow [removing or changing API](determinism-and-compatibility.md#removing-or-changing-api). |
+| Self-test of the API check | A change to the check in `build.gradle.kts` that alters what it prints or accepts, or a dependency of the check without a checksum | Read the `FAIL:` line and the check output below it; keep the script's expected messages and the check in step, as the [release runbook](../release-runbook.md#public-api-compatibility) describes. |
 | Javadoc | A doclint error: a broken `{@link}`, bad HTML, or a wrong `@param` | Fix the reference or markup. Document new public API anyway. |
 | Tests | A behaviour change, or a pinned value that moved | A moved pin is a finding: see [determinism](determinism-and-compatibility.md). |
 | Coverage | A module under its line or branch floor | Test the new code through behaviour; remove code that no input can reach. |

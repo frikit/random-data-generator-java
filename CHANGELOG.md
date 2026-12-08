@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/verify_api_compatibility_check.sh` tests the public API check, as core's does: it publishes the modules
+  as a throwaway baseline to a temporary repository and checks that an unchanged API passes, that a removed class and
+  a changed JPMS module name fail, and that only the listed breaks of a `0.N.0` or major development line are
+  accepted. The full pre-commit gate runs it.
+
 ### Changed
 
 - The first release is 0.1.0, not 1.0.0: [VERSIONING.md](VERSIONING.md) describes what a 0.x release promises. Before

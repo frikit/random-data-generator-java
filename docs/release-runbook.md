@@ -97,6 +97,20 @@ or `io.github.frikit.rdg.spring`. Each module keeps its JPMS name, and its packa
 gains a descriptor. The `rdg.*` properties bind through the setters of `RdgProperties`, so a removed or retyped
 property fails too. The full reports are in `build/reports/api-compatibility/<module>/`.
 
+`./scripts/verify_api_compatibility_check.sh` exercises the check without a release. It publishes every module to a
+Maven repository in a temporary directory as version `0.0.0-api-check`, never to `~/.m2`, through a Gradle init script
+that it writes there and passes to its own invocations only; the build's repositories stay as they are. It runs the
+check against that baseline unchanged, which must pass with no additions in every module, and after adding a public
+class to the junit baseline jar and giving it another `Automatic-Module-Name`, which must fail and name both. Against
+that baseline it then writes `junit/api/accepted-breaks-0.2.txt` or `junit/api/accepted-breaks-2.0.txt` for one run
+each, with `developmentVersion` set on the command line, and deletes them afterwards: on a `0.2.0-SNAPSHOT` and a
+`2.0.0-SNAPSHOT` line the check passes only when the file of the line lists every break, and fails on an unlisted and
+on a stale entry; on `0.2.1-SNAPSHOT`, `2.1.0-SNAPSHOT`, `0.0.0-SNAPSHOT` and `0.3.0-SNAPSHOT` the file
+`junit/api/accepted-breaks-0.2.txt` itself fails it. The script pins the messages the check prints, so a change to
+them changes the script too. The full pre-commit gate runs it, so the check is known to work before the first release
+sets `apiBaselineVersion`. The script skips itself while an accepted-breaks file has entries, because a build compared
+with itself makes none of them.
+
 A failure names each broken declaration on its own line:
 
 ```text

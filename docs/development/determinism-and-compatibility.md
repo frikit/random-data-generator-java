@@ -96,7 +96,8 @@ Everything above decides values. The usual causes:
 
 `./gradlew checkApiCompatibility` (part of `check` and of the gate) compares each jar, with japicmp, with the release
 that `apiBaselineVersion` in `gradle.properties` names. Until the first release that property is empty and the check
-only says so. Additions pass; a removed or incompatibly changed declaration fails, one line per declaration. The
+only says so; `scripts/verify_api_compatibility_check.sh`, which the full gate runs, then shows that it works, against
+a baseline it publishes to a temporary repository. Additions pass; a removed or incompatibly changed declaration fails, one line per declaration. The
 report is under `build/reports/api-compatibility/<module>/`. The check also fails when a jar's JPMS name changes or
 its package is no longer exported. The `rdg.*` properties bind through the setters of `RdgProperties`, so a removed or
 retyped property fails it too. It does not see everything:

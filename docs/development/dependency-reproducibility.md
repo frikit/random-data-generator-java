@@ -13,6 +13,11 @@ from Maven local (`exclusiveContent`). `RepositoriesMode.FAIL_ON_PROJECT_REPOS` 
 another repository. Plugins come from the Gradle Plugin Portal and Maven Central, and `buildSrc` declares Maven
 Central explicitly.
 
+`scripts/verify_api_compatibility_check.sh` alone adds a repository, for its own invocations: a Gradle init script in
+a temporary directory makes a Maven repository there the only source of the published modules at version
+`0.0.0-api-check`, the baseline it has just published. It runs the check with `--dependency-verification lenient`,
+because that baseline has no reviewed checksum, and fails if any other artifact of the invocation lacks one.
+
 Every configuration calls Gradle's `failOnNonReproducibleResolution()`, so dynamic selectors such as `1.+`, version
 ranges and changing modules fail. The core development version is a fixed version named after its commit, not a
 snapshot.

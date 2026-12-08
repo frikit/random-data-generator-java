@@ -70,7 +70,8 @@ the JDK 21 build compiles them with `--release 17`, which rejects anything newer
   `apiBaselineVersion` names a release, `./gradlew checkApiCompatibility` compares each jar with that release on Maven
   Central using japicmp. Additions pass; a removed or incompatibly changed declaration fails, one line per
   declaration. Until the first release there is no baseline, and the check only says so. `check` and the pre-commit
-  gate run it. To retire API, deprecate it; see
+  gate run it, and the gate also runs `scripts/verify_api_compatibility_check.sh`, which shows on a baseline of its
+  own that the check reports a break. To retire API, deprecate it; see
   [Public API compatibility](docs/release-runbook.md#public-api-compatibility).
 - **Module boundaries**: `scripts/verify_module_boundaries.sh` requires a unique JPMS module name for every published
   jar and rejects a package split across these jars and random-data-generator-core.

@@ -8,7 +8,7 @@
     <version>0.1.0</version>
 
     <properties>
-        <rdg.version>0.1.0-SNAPSHOT</rdg.version>
+        <rdg.version>0.2.0-SNAPSHOT</rdg.version>
         <!-- The random-data-generator-core version that the modules were built against (coreVersion in the
              repository's gradle.properties); core versions on its own. -->
         <rdg.core.version>0.1.0</rdg.core.version>

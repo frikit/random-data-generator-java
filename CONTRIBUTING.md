@@ -69,7 +69,7 @@ the JDK 21 build compiles them with `--release 17`, which rejects anything newer
   major release from 1.0.0, or a minor release such as 0.2.0 before it, which lists each break. Once
   `apiBaselineVersion` names a release, `./gradlew checkApiCompatibility` compares each jar with that release on Maven
   Central using japicmp. Additions pass; a removed or incompatibly changed declaration fails, one line per
-  declaration. Until the first release there is no baseline, and the check only says so. `check` and the pre-commit
+  declaration. `check` and the pre-commit
   gate run it, and the gate also runs `scripts/verify_api_compatibility_check.sh`, which shows on a baseline of its
   own that the check reports a break. To retire API, deprecate it; see
   [Public API compatibility](docs/release-runbook.md#public-api-compatibility).

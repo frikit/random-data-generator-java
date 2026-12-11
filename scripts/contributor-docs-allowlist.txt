@@ -2,7 +2,7 @@
 
 # The shape of a Central Portal token's username, in the release runbook's table of secrets.
 name VfPXaR
-# Files that a major line or a 0.N line creates; none exists while the development line is 0.1.0-SNAPSHOT.
+# Files that a major line or a 0.N line creates; neither exists on the 0.2.0-SNAPSHOT line.
 name junit/api/accepted-breaks-2.0.txt
 name junit/api/accepted-breaks-0.2.txt
 

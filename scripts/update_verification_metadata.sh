@@ -19,27 +19,39 @@ METADATA="${REPO_ROOT}/gradle/verification-metadata.xml"
 
 cd "${REPO_ROOT}"
 "${REPO_ROOT}/scripts/require_java21.sh"
-# The build needs the pinned core in Maven local; core's own build verifies what it resolves.
+# A core development build must be in Maven local; core's own build verifies what it resolves. For a core release
+# from Maven Central the script does nothing.
 "${REPO_ROOT}/scripts/install_core.sh"
 
 if [[ ! -f "${METADATA}" ]]; then
-    # The one trust entry the build needs: the core development build that scripts/install_core.sh installs,
-    # whose jar is built locally and so has no fixed checksum (docs/development/dependency-reproducibility.md).
     echo "No ${METADATA}: bootstrapping a new file; compare it with the previous one before committing."
-    cat > "${METADATA}" <<'XML'
+    # A core release gets checksums like any other dependency. Only a core development build, which
+    # scripts/install_core.sh builds locally and so has no fixed checksum, needs a trust entry; a release
+    # does not accept one (scripts/verify_release_facts.sh, docs/development/dependency-reproducibility.md).
+    CORE_VERSION="$(awk -F= '$1 == "coreVersion" { print substr($0, index($0, "=") + 1) }' "${REPO_ROOT}/gradle.properties")"
+    CORE_TRUST=""
+    if [[ "${CORE_VERSION}" == *-dev.* ]]; then
+        CORE_TRUST='      <trusted-artifacts>
+         <trust group="io.github.frikit" name="random-data-generator-core" version="0\.1\.0-dev\.[0-9a-f]{12}" regex="true"/>
+      </trusted-artifacts>
+'
+    fi
+    {
+        cat <<'XML'
 <?xml version="1.0" encoding="UTF-8"?>
 <verification-metadata xmlns="https://schema.gradle.org/dependency-verification" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.4.xsd">
    <configuration>
       <verify-metadata>true</verify-metadata>
       <verify-signatures>false</verify-signatures>
-      <trusted-artifacts>
-         <trust group="io.github.frikit" name="random-data-generator-core" version="0\.1\.0-dev\.[0-9a-f]{12}" regex="true"/>
-      </trusted-artifacts>
+XML
+        printf '%s' "${CORE_TRUST}"
+        cat <<'XML'
    </configuration>
    <components>
    </components>
 </verification-metadata>
 XML
+    } > "${METADATA}"
 fi
 
 # Counts lines with trust-widening elements; grep -c prints 0 (exit 1) when nothing matches.

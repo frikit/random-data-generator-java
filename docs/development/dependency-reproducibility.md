@@ -97,8 +97,9 @@ diff and require all of the following before committing it:
 3. Direct dependency and plugin versions match their official release pages or Maven Central metadata.
 4. `./scripts/pre_commit_check.sh` passes in strict mode.
 
-Gradle keeps entries that are no longer used. To prune them, move the file out of the repository and run the script,
-which bootstraps a new file with the core trust entry; confirm with `git diff` that it only removes components.
+Gradle keeps entries that are no longer used. To prune them, move the file out of the repository and run the script
+under a JDK 21 and a JDK 25, each with an empty `GRADLE_USER_HOME`. It bootstraps a new file, which has the core trust
+entry only while `coreVersion` names a development build; confirm with `git diff` that it only removes components.
 
 ### Dependabot updates
 

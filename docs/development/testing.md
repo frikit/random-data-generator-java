@@ -29,8 +29,9 @@ Javadoc.
 
 ## Tests and the pinned core
 
-Every test runs against core at `coreRevision` (`gradle.properties`), which `scripts/install_core.sh` installs to
-Maven local; the gate and CI run it first. After you move the pin, as
+Every test runs against the core release that `coreVersion` (`gradle.properties`) names, from Maven Central. While
+`coreVersion` names a development build, it is core at `coreRevision`, which `scripts/install_core.sh` installs to
+Maven local; the gate and CI run the script first. After you move core, as
 [moving the pinned core](dependency-reproducibility.md#moving-the-pinned-core) describes, run the full gate and read
 each failure against core's changelog:
 
@@ -61,7 +62,8 @@ each failure against core's changelog:
 `./scripts/pre_commit_check.sh` needs `JAVA_HOME` set to a JDK 21 or later. In order, it:
 
 1. checks the JDK (`scripts/require_java21.sh`);
-2. installs core at `coreRevision` (`scripts/install_core.sh`), which does nothing when Maven local already holds it;
+2. installs core at `coreRevision` (`scripts/install_core.sh`) while `coreVersion` names a development build; the
+   script does nothing for a release, or when Maven local already holds the build;
 3. **rewrites** formatting with `spotlessApply` and `spotlessMarkdownApply`, then checks both;
 4. checks Markdown links (`verify_markdown_links.sh`), documentation facts (`verify_documentation_facts.sh`) and
    pinned build inputs (`verify_build_input_pins.sh`);
@@ -74,26 +76,28 @@ each failure against core's changelog:
 9. runs every test, forced to rerun;
 10. verifies the coverage floors, prints the coverage table, and only then fails if a module is under its floor.
 
-`--fast` skips the SBOMs and the self-test of the API check, and reuses up-to-date test results. It still installs core and rewrites formatting. Use it
-while iterating; run the full gate before every commit.
+`--fast` skips the SBOMs and the self-test of the API check, and reuses up-to-date test results. It still installs a
+core development build if `coreVersion` names one, and rewrites formatting. Use it while iterating; run the full gate
+before every commit.
 
 CI (`.github/workflows/continuous-integration-workflow.yml`) runs the same checks split into jobs: the build with the
 tests and coverage on Java 17, 21 and 25 (the Java 25 job starts without a Gradle cache), the API check with
-its self-test, and the consumer examples. Each job installs the pinned core from a clone of GitHub.
+its self-test, and the consumer examples. Each job runs `scripts/install_core.sh`, which builds a core development
+build from a clone of GitHub when `coreVersion` names one.
 
 ## When the gate fails
 
 | Step | Usual cause | Fix |
 | --- | --- | --- |
 | JDK check | `JAVA_HOME` is not JDK 21+ | Point `JAVA_HOME` at a JDK 21 or later. |
-| Core install | `coreVersion` is not `0.1.0-dev.` plus the first 12 characters of `coreRevision`, the commit is not on core's `main`, or core's own build failed | Fix the two properties together; push the core commit to core's `main` first. |
-| Gradle stops: Maven local has no core built from `coreRevision` | The core jar is missing or was installed some other way | Run `./scripts/install_core.sh`; `RDG_CORE_REINSTALL=1` rebuilds it. |
+| Core install (development build only) | `coreVersion` is not `0.1.0-dev.` plus the first 12 characters of `coreRevision`, the commit is not on core's `main`, or core's own build failed | Fix the two properties together; push the core commit to core's `main` first. |
+| Gradle stops: Maven local has no core built from `coreRevision` (development build only) | The core jar is missing or was installed some other way | Run `./scripts/install_core.sh`; `RDG_CORE_REINSTALL=1` rebuilds it. |
 | Formatting | Unformatted code or docs | The gate already rewrote it; review and commit the result. |
 | Markdown links | A relative link to a file that does not exist | Fix the path. Anchors are not checked, so check them by eye. |
-| Documentation facts | A fact in `gradle.properties` (versions, modules, the pinned core) no longer matches the docs or the examples' defaults, the configuration metadata names a property that `RdgProperties` does not bind, or a development guide names a path or test class that does not exist | Update the fact and every file the script names together. Read the script's message; it names the file. |
+| Documentation facts | A fact in `gradle.properties` (versions, modules, the core version) no longer matches the docs or the examples' defaults, the configuration metadata names a property that `RdgProperties` does not bind, or a development guide names a path or test class that does not exist | Update the fact and every file the script names together. Read the script's message; it names the file. |
 | Build input pins | A plugin or action without a pinned version or checksum | Pin it; see [dependency reproducibility](dependency-reproducibility.md). |
 | Dependency verification | A new artifact has no checksum in `gradle/verification-metadata.xml` | Run `scripts/update_verification_metadata.sh` and review the diff. |
-| Compilation | Java 18+ API in a module, or a core API that changed with the pin | Use Java 17 API; follow core's changelog. |
+| Compilation | Java 18+ API in a module, or a core API that changed with the new core | Use Java 17 API; follow core's changelog. |
 | Module boundaries | A package in two published jars, or in a jar and core | Keep each package in one module. |
 | API check | A removed or changed public declaration | Restore it, or follow [removing or changing API](determinism-and-compatibility.md#removing-or-changing-api). |
 | Self-test of the API check | A change to the check in `build.gradle.kts` that alters what it prints or accepts, or a dependency of the check without a checksum | Read the `FAIL:` line and the check output below it; keep the script's expected messages and the check in step, as the [release runbook](../release-runbook.md#public-api-compatibility) describes. |

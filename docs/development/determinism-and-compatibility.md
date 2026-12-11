@@ -65,8 +65,9 @@ Everything above decides values. The usual causes:
 - **A different precedence** between the replay settings, `@RdgSeed` and the class recipe.
 - **Filled defaults.** A starter property that now has a value when unset, or a bound filled from somewhere other
   than `GeneratorConfig.defaults()`.
-- **Another core.** Moving `coreRevision`, and later `coreVersion`, brings core's own changes. A value that moves
-  then is core's change: check core's changelog, and treat a change it does not list as a finding for core.
+- **Another core.** Moving `coreVersion` to another core release, or to a development build, brings core's own
+  changes. A value that moves then is core's change: check core's changelog, and treat a change it does not list as
+  a finding for core.
 
 ## How to check that you changed nothing
 

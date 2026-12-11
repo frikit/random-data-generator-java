@@ -8,8 +8,8 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        // Until random-data-generator-core is on Maven Central, the build uses the core development version that
-        // scripts/install_core.sh builds from coreRevision (gradle.properties) and installs to Maven local.
+        // random-data-generator-core comes from Maven Central, except while coreVersion (gradle.properties) names a
+        // development version, which scripts/install_core.sh builds from coreRevision and installs to Maven local.
         // Nothing else may come from Maven local.
         if (providers.gradleProperty("coreVersion").get().contains("-dev.")) {
             exclusiveContent {

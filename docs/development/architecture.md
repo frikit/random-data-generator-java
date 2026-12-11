@@ -28,9 +28,9 @@ from `gradle.properties`, so users receive core with it. The modules call only t
 descriptor exports, never `io.github.frikit.rdg.internal`. What a module needs from core that core does not offer is
 a change to core first.
 
-Until core is on Maven Central, the core jar comes from Maven local: `scripts/install_core.sh` builds the commit that
-`coreRevision` names, and `settings.gradle.kts` refuses any other jar.
-[Dependency reproducibility](dependency-reproducibility.md#moving-the-pinned-core) describes the pin.
+The core jar comes from Maven Central. Only while `coreVersion` names a development build does it come from Maven
+local: `scripts/install_core.sh` builds the commit that `coreRevision` names, and `settings.gradle.kts` refuses any
+other jar. [Dependency reproducibility](dependency-reproducibility.md#moving-the-pinned-core) describes both.
 
 ## junit
 

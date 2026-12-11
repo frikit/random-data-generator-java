@@ -4,8 +4,8 @@
 #  - module names are unique;
 #  - no package is split across two published jars, or between one of them and random-data-generator-core.
 # The module list comes from `publishedModules` in gradle.properties; core is the coreVersion jar that the build
-# uses: the one scripts/install_core.sh installed to Maven local, or once core is released the one from Maven
-# Central in the Gradle cache.
+# uses: for a release the one from Maven Central in the Gradle cache, and for a development build the one that
+# scripts/install_core.sh installed to Maven local.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

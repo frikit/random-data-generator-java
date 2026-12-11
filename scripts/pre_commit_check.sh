@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run the local quality gate: the pinned core, formatting and license headers, documentation checks,
+# Run the local quality gate: a core development build if coreVersion names one, formatting and license headers, documentation checks,
 # compilation, module boundaries, public API compatibility and a self-test of its check, release SBOMs,
 # Javadoc, tests, and the coverage floor of each module.
 # Usage: ./scripts/pre_commit_check.sh [--fast]
@@ -58,11 +58,11 @@ else
     exit 1
 fi
 
-step "Install random-data-generator-core at coreRevision"
+step "Install random-data-generator-core at coreRevision if coreVersion names a development build"
 if "${REPO_ROOT}/scripts/install_core.sh"; then
-    ok "Core is the pinned coreRevision"
+    ok "Core is ready: a release from Maven Central, or the development build of coreRevision"
 else
-    fail "Installing the pinned core failed"
+    fail "Installing the core development build failed"
     exit 1
 fi
 

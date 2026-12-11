@@ -19,8 +19,7 @@ From 1.0.0 the modules follow [Semantic Versioning](https://semver.org/spec/v2.0
 - A **patch** release, such as 1.0.1, only fixes bugs.
 
 Below, a major line is a major version from 1.0.0, such as 1.x, and a `0.N` line before it, such as 0.2.0 and its
-patch releases. Before the first release the development line can still change in any commit. These modules version
-on their own, apart from [random-data-generator-core](https://github.com/frikit/random-data-generator-core): from
+patch releases. These modules version on their own, apart from [random-data-generator-core](https://github.com/frikit/random-data-generator-core): from
 1.0.0 the 1.x line depends on core 1.x, and each GitHub Release names the core version that it was built and tested
 with.
 
@@ -40,7 +39,7 @@ and the changelog lists the removal. Only the latest release is maintained, and 
 ones.
 
 The latest release is `0.1.0`.
-The repository development line is `0.1.0-SNAPSHOT`.
+The repository development line is `0.2.0-SNAPSHOT`.
 
 ## Determinism
 

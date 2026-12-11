@@ -24,8 +24,8 @@ line** (from 1.0.0; before it, within a `0.N` line). Most rules below exist to p
 3. **Run the full gate before every commit:** `./scripts/pre_commit_check.sh` with `JAVA_HOME` set to a
    JDK 21 or later. It rewrites formatting before it checks, so commit what it leaves.
 4. **Never weaken a gate to pass it.** Never lower a coverage floor (`coverageFloors` in `build.gradle.kts`) or a
-   test's pinned values to make a build pass, and never widen the verification metadata's trust beyond the one core
-   entry.
+   test's pinned values to make a build pass, and never widen the verification metadata's trust: it trusts no artifact
+   without a checksum, except core development builds while `coreVersion` names one.
 5. **Never use jqwik.** Kotest property tests live in the Kotlin repository.
 6. **Keep the modules on Java 17.** Main and test code compile with `--release 17`: no
    `List.getFirst`/`getLast`/`reversed`, `Math.clamp`, `Locale.of`, pattern-matching `switch` or other
@@ -34,8 +34,9 @@ line** (from 1.0.0; before it, within a `0.N` line). Most rules below exist to p
    [determinism and compatibility](docs/development/determinism-and-compatibility.md) before touching how the JUnit
    extension seeds a test, how the starter builds its `GeneratorConfig`, or anything a user can call or configure.
 8. **Change core in core.** A change that needs new or different core behaviour is a pull request to
-   random-data-generator-core first; this repository then moves `coreRevision` and `coreVersion` to it. Never copy
-   core code here or reach into its `internal` packages.
+   random-data-generator-core first; this repository then moves `coreVersion` to the core release that has it, or
+   until that release pins the merged commit as a development build, which a release of this repository does not
+   accept. Never copy core code here or reach into its `internal` packages.
 9. **Ask before you:** add a dependency or upgrade one yourself (landing a Dependabot pull request
    follows [dependency reproducibility](docs/development/dependency-reproducibility.md#dependabot-updates)),
    change or remove public API, add public API the task did not ask for, change the values an existing
@@ -63,10 +64,13 @@ line** (from 1.0.0; before it, within a `0.N` line). Most rules below exist to p
 - **A JDK 21 or later** as `JAVA_HOME` (on macOS, `/usr/libexec/java_home -v 21`); the code targets Java 17.
 - **On `PATH`:** `git` and `python3` (the documentation checks), `mvn` (the Maven example that
   `scripts/verify_examples_local.sh` runs), and `gh` and `jq` for `scripts/fix_dependabot_pr.sh`.
-- **Network:** Maven Central and the Gradle Plugin Portal; GitHub when the core checkout lacks the pinned commit.
-- **Core:** `scripts/install_core.sh` builds core at `coreRevision` from the sibling checkout
-  `../random-data-generator-core` (or `RDG_CORE_DIR`) when it has that commit, else from GitHub, and never touches
-  the checkout. `RDG_CORE_REINSTALL=1` builds it again.
+- **Network:** Maven Central and the Gradle Plugin Portal; GitHub when a core development build is pinned and the
+  core checkout lacks its commit.
+- **Core:** the build takes random-data-generator-core from Maven Central, at the release that `coreVersion` names.
+  Only while `coreVersion` names a development build (`0.1.0-dev.<sha12>`) does `scripts/install_core.sh` build core
+  at `coreRevision`, from the sibling checkout `../random-data-generator-core` (or `RDG_CORE_DIR`) when it has that
+  commit, else from GitHub, without touching the checkout; for a release it does nothing. `RDG_CORE_REINSTALL=1`
+  builds it again.
 - **Outside the repository:** `scripts/install_core.sh` and `scripts/verify_examples_local.sh` write to
   `~/.m2/repository`, which every checkout and worktree of the family shares. Never run two of them at once.
 - **How long:** the full gate takes under a minute when the Gradle build cache holds every task, about 20 seconds of
@@ -85,7 +89,7 @@ line** (from 1.0.0; before it, within a `0.N` line). Most rules below exist to p
 | `scripts/` | The gate and every check it runs, the core installer, and maintenance tools |
 | `examples/` | Standalone consumer projects (Gradle, Maven, JPMS) run against the locally published modules |
 | `docs/` | Maintainer docs: runbook and these development guides |
-| `gradle.properties` | Versions, the published module list, the pinned core and documented facts the checks read |
+| `gradle.properties` | Versions, the published module list, the core version and documented facts the checks read |
 
 The user guides of these modules are part of the family documentation site in random-data-generator-core.
 
@@ -99,7 +103,6 @@ build files; do not trust a number copied into prose.
 
 ```bash
 export JAVA_HOME=/path/to/jdk-21            # the build needs JDK 21+; the code targets Java 17
-./scripts/install_core.sh                   # core at coreRevision into Maven local; the build needs it
 ./gradlew :junit:test --tests '*RdgExtensionTest'   # iterate on one test class
 ./gradlew spotlessApply                     # format Java, Gradle scripts and docs
 ./scripts/pre_commit_check.sh --fast        # quicker loop: no SBOMs, no API check self-test, cached tests
@@ -151,16 +154,18 @@ Eight repositories under [github.com/frikit](https://github.com/frikit), checked
 | [random-data-generator-kotlin-examples](https://github.com/frikit/random-data-generator-kotlin-examples) | Showcase projects in Kotlin | core, kotlin |
 | [random-data-generator-scala-examples](https://github.com/frikit/random-data-generator-scala-examples) | Showcase projects in Scala | core, scala |
 
-Until a repository is on Maven Central, the repositories that build against it pin one of its merged commits, as a
-`0.1.0-dev.<sha12>` version that the install scripts build. A change that crosses repositories lands in this order:
-core first, then each repository moves its pin to the merged commit (java before kotlin), the benchmarks and
+A repository builds against the Maven Central releases of the repositories it depends on. Where it needs a repository
+that has no release yet, or a change that is not released yet, it pins a merged commit of that repository, as a `0.1.0-dev.<sha12>` version that its install script builds, and moves to
+the release once it is out. A change that crosses repositories lands in this order: core first, then each
+repository moves to the core release or a pin of the merged commit (java before kotlin), the benchmarks and
 `-examples` repositories last. The user guides of every module are on the [documentation site](https://frikit.github.io/random-data-generator-core/).
 
 ## When you are stuck
 
 - A gate step failed: [testing and the gate](docs/development/testing.md#when-the-gate-fails) lists each step and
   what usually breaks it.
-- The build says Maven local has no core built from `coreRevision`: run `./scripts/install_core.sh`.
+- While `coreVersion` names a development build, the build says Maven local has no core built from `coreRevision`:
+  run `./scripts/install_core.sh`.
 - `scripts/install_core.sh` says the pin is not on core's main branch, or that Maven local is not the default
   `~/.m2/repository`: the pin must name a merged core commit, and a `-Dmaven.repo.local` option or a
   `<localRepository>` in `~/.m2/settings.xml` must go.

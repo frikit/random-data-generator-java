@@ -12,8 +12,8 @@ nmcp = "1.6.2"
 japicmp = "0.28.0"
 
 [libraries]
-# random-data-generator-core: the version comes from coreVersion in gradle.properties (build.gradle.kts), because
-# core is built from coreRevision and installed to Maven local until it is on Maven Central (scripts/install_core.sh).
+# random-data-generator-core is not listed: its version is coreVersion in gradle.properties, which the module builds,
+# the examples and the release checks read, and which moves by hand (docs/development/dependency-reproducibility.md).
 # Tool resolved by the JaCoCo Gradle plugin (build.gradle.kts reads the version); declared as a library so
 # Dependabot can see and update it.
 jacoco-agent = { module = "org.jacoco:org.jacoco.agent", version.ref = "jacoco" }

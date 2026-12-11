@@ -27,7 +27,6 @@ pins `agreeToTerms` to `true`).
 ## Run
 
 ```bash
-./scripts/install_core.sh              # the pinned random-data-generator-core, once
 ./gradlew :examples-e2e:test           # verify every example produces valid JSON
 ```
 

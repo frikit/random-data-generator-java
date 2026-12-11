@@ -17,9 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The first release is 0.1.0, not 1.0.0: [VERSIONING.md](VERSIONING.md) describes what a 0.x release promises. Before
   1.0.0 a minor release, such as 0.2.0, may break public API and change seeded output, and a patch release only
-  fixes bugs. The development build of the pinned core is now named `0.1.0-dev.<commit>`.
-- The modules build against random-data-generator-core at commit `8b5f659f4bf7` (`0.1.0-dev.8b5f659f4bf7`), which
-  changes seeded values before 1.0.0: every derived seed passes through the SplitMix64 finalizer after its FNV-1a 64
+  fixes bugs.
+- The modules build against random-data-generator-core 0.1.0 (`io.github.frikit:random-data-generator-core:0.1.0`)
+  from Maven Central, which changes seeded values before 1.0.0: every derived seed passes through the SplitMix64 finalizer after its FNV-1a 64
   hash, so `@RdgSeed(text = …)` derives another numeric seed (`fnv1a64-splitmix64-v1`, was `fnv1a64-v1`), and every
   value drawn from a derived stream, such as each member of a generated object or of a Jackson payload, takes another
   value for the same seed. A

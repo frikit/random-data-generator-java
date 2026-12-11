@@ -38,9 +38,8 @@ coordinates, a new package, `io.github.frikit.rdg`, and new names; [CHANGELOG.md
 - No version is released yet; the first release will be `0.1.0`. Until then the API and seeded output may change;
   current repository development line: `0.1.0-SNAPSHOT`.
 - Every published module runs on Java 17 or later; building the repository needs JDK 21 or later.
-- Until random-data-generator-core is on Maven Central, the modules build against the core commit that
-  `coreRevision` in [gradle.properties](gradle.properties) names: `scripts/install_core.sh` builds that commit and
-  installs it to Maven local as `coreVersion`.
+- The modules build against random-data-generator-core `0.1.0` from Maven Central, the release that `coreVersion` in
+  [gradle.properties](gradle.properties) names.
 - CI runs the tests on Java 17, Java 21 and Java 25.
 - Local quality checks are standardized through `./scripts/pre_commit_check.sh`.
 - Will be published to Maven Central under `io.github.frikit`. See [`docs/release-runbook.md`](docs/release-runbook.md)
@@ -169,13 +168,12 @@ String email() {
 Ensure `java -version` reports Java 21+ before running the local checks.
 
 ```bash
-./scripts/install_core.sh          # core at coreRevision, into Maven local
-./scripts/pre_commit_check.sh      # the full gate; it runs install_core.sh too
+./scripts/pre_commit_check.sh      # the full gate
 ./scripts/verify_examples_local.sh # the consumer examples against the locally published modules
 ```
 
-`install_core.sh` builds core from the sibling checkout `../random-data-generator-core` when it has the commit, and
-from GitHub otherwise; it never changes that checkout. `pre_commit_check.sh` runs formatting, Markdown, link and
+The build takes core, at the release that `coreVersion` in [gradle.properties](gradle.properties) names, from Maven
+Central. `pre_commit_check.sh` runs formatting, Markdown, link and
 documentation-fact checks, compilation, module boundaries, release SBOM validation, Javadoc, tests and the coverage
 floor of each module. See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 

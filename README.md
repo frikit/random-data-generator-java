@@ -35,14 +35,14 @@ coordinates, a new package, `io.github.frikit.rdg`, and new names; [CHANGELOG.md
 
 ## Current status
 
-- No version is released yet; the first release will be `0.1.0`. Until then the API and seeded output may change;
+- The latest released version is `0.1.0`. Before 1.0.0 a minor release may change the API and seeded output;
   current repository development line: `0.1.0-SNAPSHOT`.
 - Every published module runs on Java 17 or later; building the repository needs JDK 21 or later.
 - The modules build against random-data-generator-core `0.1.0` from Maven Central, the release that `coreVersion` in
   [gradle.properties](gradle.properties) names.
 - CI runs the tests on Java 17, Java 21 and Java 25.
 - Local quality checks are standardized through `./scripts/pre_commit_check.sh`.
-- Will be published to Maven Central under `io.github.frikit`. See [`docs/release-runbook.md`](docs/release-runbook.md)
+- Published to Maven Central under `io.github.frikit`. See [`docs/release-runbook.md`](docs/release-runbook.md)
   for the release process.
 
 ## Install
@@ -56,7 +56,7 @@ Module coordinates (group `io.github.frikit`):
 | `io.github.frikit:random-data-generator-spring-boot-starter` | `io.github.frikit.rdg.spring.boot.starter` (automatic module) |
 
 Each module brings `random-data-generator-core` through its API dependency; from 1.0.0 the 1.x line of these modules
-depends on core 1.x. The coordinates below are those of the coming first release.
+depends on core 1.x. The coordinates below are those of the latest release.
 
 ```kotlin
 dependencies {

@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
 ### Added
 
 - `scripts/verify_api_compatibility_check.sh` tests the public API check, as core's does: it publishes the modules
@@ -140,4 +142,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A change to the starter's `additional-spring-configuration-metadata.json` now recompiles the module, so the
   generated configuration metadata never keeps a property that the file no longer lists.
 
-[Unreleased]: https://github.com/frikit/random-data-generator-java/commits/main
+[Unreleased]: https://github.com/frikit/random-data-generator-java/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/frikit/random-data-generator-java/releases/tag/v0.1.0

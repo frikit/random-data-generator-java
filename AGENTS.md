@@ -67,7 +67,7 @@ line** (from 1.0.0; before it, within a `0.N` line). Most rules below exist to p
 - **Network:** Maven Central and the Gradle Plugin Portal; GitHub when a core development build is pinned and the
   core checkout lacks its commit.
 - **Core:** the build takes random-data-generator-core from Maven Central, at the release that `coreVersion` names.
-  Only while `coreVersion` names a development build (`0.1.0-dev.<sha12>`) does `scripts/install_core.sh` build core
+  Only while `coreVersion` names a development build (such as `0.2.0-dev.<sha12>`) does `scripts/install_core.sh` build core
   at `coreRevision`, from the sibling checkout `../random-data-generator-core` (or `RDG_CORE_DIR`) when it has that
   commit, else from GitHub, without touching the checkout; for a release it does nothing. `RDG_CORE_REINSTALL=1`
   builds it again.
@@ -155,7 +155,8 @@ Eight repositories under [github.com/frikit](https://github.com/frikit), checked
 | [random-data-generator-scala-examples](https://github.com/frikit/random-data-generator-scala-examples) | Showcase projects in Scala | core, scala |
 
 A repository builds against the Maven Central releases of the repositories it depends on. Where it needs a repository
-that has no release yet, or a change that is not released yet, it pins a merged commit of that repository, as a `0.1.0-dev.<sha12>` version that its install script builds, and moves to
+that has no release yet, or a change that is not released yet, it pins a merged commit of that repository, as a `<X.Y.Z>-dev.<sha12>` version that its install script builds, with `X.Y.Z` the next release of that repository
+(today `0.2.0-dev.<sha12>`), and moves to
 the release once it is out. A change that crosses repositories lands in this order: core first, then each
 repository moves to the core release or a pin of the merged commit (java before kotlin), the benchmarks and
 `-examples` repositories last. The user guides of every module are on the [documentation site](https://frikit.github.io/random-data-generator-core/).

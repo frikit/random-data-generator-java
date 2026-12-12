@@ -47,7 +47,8 @@ in one pull request:
 
 A change that needs core behaviour that no release has yet can build against a merged commit of core until that
 release is out. `coreRevision` in `gradle.properties` is then the full SHA of a commit on core's `main`, and
-`coreVersion` is `0.1.0-dev.` followed by its first 12 characters. `scripts/install_core.sh` builds that commit with
+`coreVersion` is `<X.Y.Z>-dev.` followed by its first 12 characters, where `X.Y.Z` is the next release of core: core's
+development line without `-SNAPSHOT`, for example `0.2.0-dev.<sha12>`. `scripts/install_core.sh` builds that commit with
 core's own build and verification metadata, from the sibling checkout `../random-data-generator-core` (or
 `RDG_CORE_DIR`) when it has the commit and from GitHub otherwise, and installs it to Maven local with a marker that
 holds the commit and the jar's SHA-256. `settings.gradle.kts` refuses any other core jar. Such a jar has no fixed

@@ -78,8 +78,9 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      # Until core is on Maven Central, the build uses core at coreRevision (gradle.properties), which this
-      # script builds from a clone of frikit/random-data-generator-core and installs to Maven local.
+      # A core release (coreVersion in gradle.properties) comes from Maven Central and this script does nothing.
+      # Only a development build is built from coreRevision, from a clone of frikit/random-data-generator-core,
+      # and installed to Maven local.
       - name: Install the pinned random-data-generator-core
         run: ./scripts/install_core.sh
 
@@ -150,8 +151,9 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      # Until core is on Maven Central, the build uses core at coreRevision (gradle.properties), which this
-      # script builds from a clone of frikit/random-data-generator-core and installs to Maven local.
+      # A core release (coreVersion in gradle.properties) comes from Maven Central and this script does nothing.
+      # Only a development build is built from coreRevision, from a clone of frikit/random-data-generator-core,
+      # and installed to Maven local.
       - name: Install the pinned random-data-generator-core
         run: ./scripts/install_core.sh
 
@@ -209,8 +211,9 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      # Until core is on Maven Central, the build uses core at coreRevision (gradle.properties), which this
-      # script builds from a clone of frikit/random-data-generator-core and installs to Maven local.
+      # A core release (coreVersion in gradle.properties) comes from Maven Central and this script does nothing.
+      # Only a development build is built from coreRevision, from a clone of frikit/random-data-generator-core,
+      # and installed to Maven local.
       - name: Install the pinned random-data-generator-core
         run: ./scripts/install_core.sh
 

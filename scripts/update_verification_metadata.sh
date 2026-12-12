@@ -32,7 +32,7 @@ if [[ ! -f "${METADATA}" ]]; then
     CORE_TRUST=""
     if [[ "${CORE_VERSION}" == *-dev.* ]]; then
         CORE_TRUST='      <trusted-artifacts>
-         <trust group="io.github.frikit" name="random-data-generator-core" version="0\.1\.0-dev\.[0-9a-f]{12}" regex="true"/>
+         <trust group="io.github.frikit" name="random-data-generator-core" version="[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9a-f]{12}" regex="true"/>
       </trusted-artifacts>
 '
     fi

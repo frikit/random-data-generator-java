@@ -35,7 +35,7 @@ coordinates, a new package, `io.github.frikit.rdg`, and new names; [CHANGELOG.md
 
 ## Current status
 
-- The latest released version is `0.1.0`. Before 1.0.0 a minor release may change the API and seeded output;
+- The latest released version is `0.2.0`. Before 1.0.0 a minor release may change the API and seeded output;
   current repository development line: `0.2.0-SNAPSHOT`.
 - Every published module runs on Java 17 or later; building the repository needs JDK 21 or later.
 - The modules build against random-data-generator-core `0.2.0` from Maven Central, the release that `coreVersion` in
@@ -60,9 +60,9 @@ depends on core 1.x. The coordinates below are those of the latest release.
 
 ```kotlin
 dependencies {
-    testImplementation("io.github.frikit:random-data-generator-junit:0.1.0")
-    implementation("io.github.frikit:random-data-generator-jackson:0.1.0")
-    implementation("io.github.frikit:random-data-generator-spring-boot-starter:0.1.0")
+    testImplementation("io.github.frikit:random-data-generator-junit:0.2.0")
+    implementation("io.github.frikit:random-data-generator-jackson:0.2.0")
+    implementation("io.github.frikit:random-data-generator-spring-boot-starter:0.2.0")
 }
 ```
 
@@ -70,7 +70,7 @@ dependencies {
 <dependency>
   <groupId>io.github.frikit</groupId>
   <artifactId>random-data-generator-junit</artifactId>
-  <version>0.1.0</version>
+  <version>0.2.0</version>
   <scope>test</scope>
 </dependency>
 ```

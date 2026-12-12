@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+### Changed
+
+- Nothing a user can notice: the public API, the seeded output and the published jars' code are the same as in
+  0.1.0. Only the build checks and the documentation changed.
+- The modules build against random-data-generator-core 0.2.0 (`io.github.frikit:random-data-generator-core:0.2.0`)
+  from Maven Central, whose public API and seeded output are the same as in 0.1.0.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added
@@ -142,5 +151,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A change to the starter's `additional-spring-configuration-metadata.json` now recompiles the module, so the
   generated configuration metadata never keeps a property that the file no longer lists.
 
-[Unreleased]: https://github.com/frikit/random-data-generator-java/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/frikit/random-data-generator-java/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/frikit/random-data-generator-java/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/frikit/random-data-generator-java/releases/tag/v0.1.0

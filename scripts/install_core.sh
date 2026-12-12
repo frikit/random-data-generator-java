@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# While coreVersion (gradle.properties) is a development version, 0.1.0-dev.<first 12 characters of coreRevision>,
+# While coreVersion (gradle.properties) is a development version, <X.Y.Z>-dev.<first 12 characters of coreRevision>
+# with X.Y.Z the next release of core (for example 0.2.0-dev.<sha12>),
 # installs random-data-generator-core at coreRevision to Maven local as coreVersion, where the build then finds it
 # (settings.gradle.kts); for a core release from Maven Central it does nothing. It builds a fresh clone of that commit: the sibling
 # checkout ${RDG_CORE_DIR:-../random-data-generator-core} when it has the commit, else GitHub. The checkout itself
@@ -27,8 +28,9 @@ if [[ ! "$core_revision" =~ ^[0-9a-f]{40}$ ]]; then
   echo "coreRevision in gradle.properties must be a full 40-character commit SHA, not '$core_revision'." >&2
   exit 1
 fi
-if [[ "$core_version" != "0.1.0-dev.${core_revision:0:12}" ]]; then
-  echo "coreVersion $core_version must be 0.1.0-dev.${core_revision:0:12}, named after coreRevision." >&2
+if [[ ! "$core_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev\.${core_revision:0:12}$ ]]; then
+  echo "coreVersion $core_version must be <X.Y.Z>-dev.${core_revision:0:12}, with X.Y.Z the next release of core," >&2
+  echo "named after coreRevision." >&2
   exit 1
 fi
 

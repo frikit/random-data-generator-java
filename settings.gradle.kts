@@ -39,10 +39,11 @@ if (!currentJava.isCompatibleWith(org.gradle.api.JavaVersion.VERSION_21)) {
 val coreVersion = providers.gradleProperty("coreVersion").get()
 if (coreVersion.contains("-dev.")) {
     val coreRevision = providers.gradleProperty("coreRevision").get()
-    if (coreVersion != "0.1.0-dev.${coreRevision.take(12)}") {
+    // <X.Y.Z>-dev.<sha12>, where X.Y.Z is core's next release.
+    if (!Regex("""[0-9]+\.[0-9]+\.[0-9]+-dev\.${Regex.escape(coreRevision.take(12))}""").matches(coreVersion)) {
         throw org.gradle.api.GradleException(
-            "coreVersion $coreVersion must be 0.1.0-dev.<the first 12 characters of coreRevision $coreRevision> " +
-                "(gradle.properties).",
+            "coreVersion $coreVersion must be <X.Y.Z>-dev.<the first 12 characters of coreRevision $coreRevision>, " +
+                "with X.Y.Z the next release of core (gradle.properties).",
         )
     }
     val coreDirectory =

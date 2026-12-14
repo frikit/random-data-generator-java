@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "SemVer release version (example: 0.1.0)"
+        description: "SemVer release version (X.Y.Z), the CHANGELOG section being released"
         required: true
-        default: "0.1.0"
+        type: string
       publishingType:
         description: "Central Portal publishing type"
         required: true

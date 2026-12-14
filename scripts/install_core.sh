@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # While coreVersion (gradle.properties) is a development version, <X.Y.Z>-dev.<first 12 characters of coreRevision>
-# with X.Y.Z the next release of core (for example 0.2.0-dev.<sha12>),
+# with X.Y.Z the next release of core (for example 0.3.0-dev.<sha12>),
 # installs random-data-generator-core at coreRevision to Maven local as coreVersion, where the build then finds it
 # (settings.gradle.kts); for a core release from Maven Central it does nothing. It builds a fresh clone of that commit: the sibling
 # checkout ${RDG_CORE_DIR:-../random-data-generator-core} when it has the commit, else GitHub. The checkout itself

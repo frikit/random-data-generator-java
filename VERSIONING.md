@@ -39,7 +39,7 @@ and the changelog lists the removal. Only the latest release is maintained, and 
 ones.
 
 The latest release is `0.2.0`.
-The repository development line is `0.2.0-SNAPSHOT`.
+The repository development line is `0.3.0-SNAPSHOT`.
 
 ## Determinism
 

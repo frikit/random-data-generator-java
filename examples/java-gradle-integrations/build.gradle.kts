@@ -29,7 +29,7 @@ dependencies {
     implementation("io.github.frikit:random-data-generator-spring-boot-starter:${rdgVersion.get()}")
 
     testImplementation("io.github.frikit:random-data-generator-junit:${rdgVersion.get()}")
-    testImplementation("org.springframework.boot:spring-boot-starter-test:4.2.0")
+    testImplementation("org.springframework.boot:spring-boot-starter-test:4.2.1")
     testImplementation("org.junit.jupiter:junit-jupiter-api:6.1.3")
     testImplementation("org.junit.jupiter:junit-jupiter-params:6.1.3")
     testImplementation("org.junit.platform:junit-platform-testkit:6.1.3")

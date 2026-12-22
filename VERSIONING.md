@@ -67,7 +67,7 @@ Every module runs on Java 17, and every release of a major line keeps it there: 
 CI runs its tests on Java 17. Building random-data-generator-java itself needs JDK 21 or later.
 
 Each release is compiled and tested against one version of JUnit, Jackson and Spring Boot: the versions in
-`gradle/libs.versions.toml` (JUnit 6.1.3, Jackson 3.3.0 and Spring Boot 4.2.0 when this section was last changed).
+`gradle/libs.versions.toml` (JUnit 6.1.3, Jackson 3.3.1 and Spring Boot 4.2.1 when this section was last changed).
 Each module's published POM names its own platform as a dependency and no other: `random-data-generator-junit` names
 `junit-jupiter-api`, `random-data-generator-jackson` names `jackson-databind`, and the starter names
 `spring-boot-autoconfigure`. Those are the versions a release is known to work with. No
